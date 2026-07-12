@@ -1,0 +1,1 @@
+{"call_codes":["a + b","sum = a + b"],"call_names":["<operator>.addition","<operator>.assignment"],"control_structure_types":[],"language":"c","line_number":1,"method_filename":"g01_linear.c","method_full_name":"golden_linear","method_name":"golden_linear","sample_id":"g01_linear","schema_version":1,"source_file":"g01_linear.c"}

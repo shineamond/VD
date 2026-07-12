@@ -1,0 +1,1 @@
+{"edges":[{"dst":3,"src":0,"type":"EDGE"},{"dst":0,"src":1,"type":"EDGE"},{"dst":1,"src":2,"type":"EDGE"}],"extras":["node [shape=\"rect\"];"],"nodes":[{"idx":0,"label":"RETURN, 4\nreturn x + 1;"},{"idx":1,"label":"<operator>.addition, 4\nx + 1"},{"idx":2,"label":"METHOD, 3\ngolden_line_directive_ignored"},{"idx":3,"label":"METHOD_RETURN, 3\nint"}],"schema_version":1}

@@ -1,0 +1,1 @@
+{"call_codes":["out = 0","out = 1","x > 0","y > 0"],"call_names":["<operator>.assignment","<operator>.greaterThan"],"control_structure_types":["IF"],"language":"c","line_number":1,"method_filename":"g03_nested_if.c","method_full_name":"golden_nested_if","method_name":"golden_nested_if","sample_id":"g03_nested_if","schema_version":1,"source_file":"g03_nested_if.c"}

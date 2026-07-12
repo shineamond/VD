@@ -1,0 +1,1 @@
+{"call_codes":["out = 0","out = 10","out = 20","out = 30"],"call_names":["<operator>.assignment"],"control_structure_types":["BREAK","SWITCH"],"language":"c","line_number":1,"method_filename":"g04_switch_break.c","method_full_name":"golden_switch_break","method_name":"golden_switch_break","sample_id":"g04_switch_break","schema_version":1,"source_file":"g04_switch_break.c"}

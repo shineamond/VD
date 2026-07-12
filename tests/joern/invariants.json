@@ -1,0 +1,498 @@
+{
+  "schema_version": 1,
+  "global": {
+    "required_files": [
+      "metadata.json",
+      "ast.json",
+      "cfg.json",
+      "cpg14.json"
+    ],
+    "metadata_equal_fields": [
+      "sample_id",
+      "language",
+      "source_file",
+      "method_name",
+      "method_filename"
+    ],
+    "forbidden_substrings": []
+  },
+  "cases": {
+    "g01_linear": {
+      "min_nodes": {
+        "ast": 8,
+        "cfg": 3,
+        "cpg14": 8
+      },
+      "required_substrings": {
+        "ast": [
+          "golden_linear",
+          "a + b",
+          "return sum"
+        ],
+        "cfg": [
+          "a + b",
+          "return sum"
+        ],
+        "cpg14": []
+      },
+      "required_call_names": [],
+      "required_control_structure_types": [],
+      "allow_unknown": false
+    },
+    "g02_if_else": {
+      "min_nodes": {
+        "ast": 8,
+        "cfg": 4,
+        "cpg14": 8
+      },
+      "required_substrings": {
+        "ast": [
+          "golden_if_else",
+          "if (x > 0)",
+          "return -x"
+        ],
+        "cfg": [
+          "x > 0",
+          "return x",
+          "return -x"
+        ],
+        "cpg14": []
+      },
+      "required_call_names": [],
+      "required_control_structure_types": [
+        "IF"
+      ],
+      "allow_unknown": false
+    },
+    "g03_nested_if": {
+      "min_nodes": {
+        "ast": 12,
+        "cfg": 5,
+        "cpg14": 12
+      },
+      "required_substrings": {
+        "ast": [
+          "golden_nested_if",
+          "if (x > 0)",
+          "if (y > 0)"
+        ],
+        "cfg": [
+          "x > 0",
+          "y > 0"
+        ],
+        "cpg14": []
+      },
+      "required_call_names": [],
+      "required_control_structure_types": [
+        "IF"
+      ],
+      "allow_unknown": false
+    },
+    "g04_switch_break": {
+      "min_nodes": {
+        "ast": 15,
+        "cfg": 6,
+        "cpg14": 15
+      },
+      "required_substrings": {
+        "ast": [
+          "golden_switch_break",
+          "switch (x)",
+          "out = 10",
+          "out = 30"
+        ],
+        "cfg": [
+          "out = 10",
+          "out = 20",
+          "out = 30"
+        ],
+        "cpg14": []
+      },
+      "required_call_names": [],
+      "required_control_structure_types": [
+        "SWITCH"
+      ],
+      "allow_unknown": false
+    },
+    "g05_switch_fallthrough": {
+      "min_nodes": {
+        "ast": 14,
+        "cfg": 6,
+        "cpg14": 14
+      },
+      "required_substrings": {
+        "ast": [
+          "golden_switch_fallthrough",
+          "switch (x)",
+          "out += 1",
+          "out += 2"
+        ],
+        "cfg": [
+          "out += 1",
+          "out += 2"
+        ],
+        "cpg14": []
+      },
+      "required_call_names": [],
+      "required_control_structure_types": [
+        "SWITCH"
+      ],
+      "allow_unknown": false
+    },
+    "g06_goto_forward": {
+      "min_nodes": {
+        "ast": 8,
+        "cfg": 4,
+        "cpg14": 8
+      },
+      "required_substrings": {
+        "ast": [
+          "golden_goto_forward",
+          "goto fail",
+          "return -1"
+        ],
+        "cfg": [
+          "x < 0",
+          "return x",
+          "return -1"
+        ],
+        "cpg14": []
+      },
+      "required_call_names": [],
+      "required_control_structure_types": [],
+      "allow_unknown": false,
+      "allowed_empty_labels": {
+        "ast": 1,
+        "cfg": 0,
+        "cpg14": 1
+      }
+    },
+    "g07_goto_backward": {
+      "min_nodes": {
+        "ast": 8,
+        "cfg": 4,
+        "cpg14": 8
+      },
+      "required_substrings": {
+        "ast": [
+          "golden_goto_backward",
+          "goto loop",
+          "x--"
+        ],
+        "cfg": [
+          "x--",
+          "x > 0",
+          "return x"
+        ],
+        "cpg14": []
+      },
+      "required_call_names": [],
+      "required_control_structure_types": [],
+      "allow_unknown": false,
+      "allowed_empty_labels": {
+        "ast": 1,
+        "cfg": 0,
+        "cpg14": 1
+      }
+    },
+    "g08_ternary": {
+      "min_nodes": {
+        "ast": 8,
+        "cfg": 3,
+        "cpg14": 8
+      },
+      "required_substrings": {
+        "ast": [
+          "golden_ternary",
+          "x > y ? x : y"
+        ],
+        "cfg": [
+          "x > y",
+          "return max_value"
+        ],
+        "cpg14": []
+      },
+      "required_call_names": [],
+      "required_control_structure_types": [],
+      "allow_unknown": false
+    },
+    "g09_while_break": {
+      "min_nodes": {
+        "ast": 12,
+        "cfg": 5,
+        "cpg14": 12
+      },
+      "required_substrings": {
+        "ast": [
+          "golden_while_break",
+          "while (x > 0)",
+          "break"
+        ],
+        "cfg": [
+          "x > 0",
+          "break",
+          "x--"
+        ],
+        "cpg14": []
+      },
+      "required_call_names": [],
+      "required_control_structure_types": [
+        "WHILE"
+      ],
+      "allow_unknown": false
+    },
+    "g10_do_while": {
+      "min_nodes": {
+        "ast": 9,
+        "cfg": 4,
+        "cpg14": 9
+      },
+      "required_substrings": {
+        "ast": [
+          "golden_do_while",
+          "do",
+          "x > 0"
+        ],
+        "cfg": [
+          "count++",
+          "x--",
+          "x > 0"
+        ],
+        "cpg14": []
+      },
+      "required_call_names": [],
+      "required_control_structure_types": [],
+      "allow_unknown": false
+    },
+    "g11_for_continue": {
+      "min_nodes": {
+        "ast": 15,
+        "cfg": 6,
+        "cpg14": 15
+      },
+      "required_substrings": {
+        "ast": [
+          "golden_for_continue",
+          "i < n",
+          "i++",
+          "continue"
+        ],
+        "cfg": [
+          "i < n",
+          "continue",
+          "sum += i"
+        ],
+        "cpg14": []
+      },
+      "required_call_names": [],
+      "required_control_structure_types": [
+        "FOR"
+      ],
+      "allow_unknown": false
+    },
+    "g12_early_return": {
+      "min_nodes": {
+        "ast": 11,
+        "cfg": 5,
+        "cpg14": 11
+      },
+      "required_substrings": {
+        "ast": [
+          "golden_early_return",
+          "p == 0",
+          "return -1",
+          "return 1"
+        ],
+        "cfg": [
+          "p == 0",
+          "return -1",
+          "return 1"
+        ],
+        "cpg14": []
+      },
+      "required_call_names": [],
+      "required_control_structure_types": [
+        "IF"
+      ],
+      "allow_unknown": false
+    },
+    "g13_short_circuit": {
+      "min_nodes": {
+        "ast": 12,
+        "cfg": 4,
+        "cpg14": 12
+      },
+      "required_substrings": {
+        "ast": [
+          "golden_short_circuit",
+          "p != 0 && *p > 0 && *p < limit"
+        ],
+        "cfg": [
+          "p != 0",
+          "*p > 0",
+          "*p < limit"
+        ],
+        "cpg14": []
+      },
+      "required_call_names": [],
+      "required_control_structure_types": [
+        "IF"
+      ],
+      "allow_unknown": false
+    },
+    "g14_function_pointer": {
+      "min_nodes": {
+        "ast": 9,
+        "cfg": 4,
+        "cpg14": 9
+      },
+      "required_substrings": {
+        "ast": [
+          "golden_function_pointer",
+          "callback(value)"
+        ],
+        "cfg": [
+          "callback(value)"
+        ],
+        "cpg14": []
+      },
+      "required_call_names": [],
+      "required_control_structure_types": [
+        "IF"
+      ],
+      "allow_unknown": false
+    },
+    "g15_macro_string": {
+      "min_nodes": {
+        "ast": 8,
+        "cfg": 3,
+        "cpg14": 8
+      },
+      "required_substrings": {
+        "ast": [
+          "golden_macro_string",
+          "golden_snprintf",
+          "value="
+        ],
+        "cfg": [
+          "golden_snprintf"
+        ],
+        "cpg14": []
+      },
+      "required_call_names": [
+        "golden_snprintf"
+      ],
+      "required_control_structure_types": [],
+      "allow_unknown": false
+    },
+    "g17_same_name_a": {
+      "min_nodes": {
+        "ast": 6,
+        "cfg": 2,
+        "cpg14": 6
+      },
+      "required_substrings": {
+        "ast": [
+          "golden_same_name",
+          "x + 100"
+        ],
+        "cfg": [
+          "x + 100"
+        ],
+        "cpg14": []
+      },
+      "required_call_names": [],
+      "required_control_structure_types": [],
+      "allow_unknown": false
+    },
+    "g18_same_name_b": {
+      "min_nodes": {
+        "ast": 6,
+        "cfg": 2,
+        "cpg14": 6
+      },
+      "required_substrings": {
+        "ast": [
+          "golden_same_name",
+          "x - 100"
+        ],
+        "cfg": [
+          "x - 100"
+        ],
+        "cpg14": []
+      },
+      "required_call_names": [],
+      "required_control_structure_types": [],
+      "allow_unknown": false
+    },
+    "g19_cpp_reference": {
+      "min_nodes": {
+        "ast": 8,
+        "cfg": 3,
+        "cpg14": 8
+      },
+      "required_substrings": {
+        "ast": [
+          "golden_cpp_reference",
+          "alias",
+          "value"
+        ],
+        "cfg": [
+          "return alias + 1"
+        ],
+        "cpg14": []
+      },
+      "required_call_names": [],
+      "required_control_structure_types": [],
+      "allow_unknown": false
+    },
+    "g20_cpp_class": {
+      "min_nodes": {
+        "ast": 8,
+        "cfg": 3,
+        "cpg14": 8
+      },
+      "required_substrings": {
+        "ast": [
+          "golden_cpp_class",
+          "value_ += delta",
+          "return value_"
+        ],
+        "cfg": [
+          "value_ += delta",
+          "return value_"
+        ],
+        "cpg14": []
+      },
+      "required_call_names": [],
+      "required_control_structure_types": [],
+      "allow_unknown": false
+    },
+    "g16_line_directive_ignored": {
+      "min_nodes": {
+        "ast": 6,
+        "cfg": 2,
+        "cpg14": 6
+      },
+      "required_substrings": {
+        "ast": [
+          "golden_line_directive_ignored",
+          "x + 1"
+        ],
+        "cfg": [
+          "x + 1"
+        ],
+        "cpg14": []
+      },
+      "required_call_names": [],
+      "required_control_structure_types": [],
+      "allow_unknown": false,
+      "expected_metadata": {
+        "source_file": "g16_line_directive_ignored.c",
+        "method_filename": "g16_line_directive_ignored.c",
+        "method_name": "golden_line_directive_ignored",
+        "line_number": 3
+      }
+    }
+  }
+}

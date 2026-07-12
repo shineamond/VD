@@ -1,0 +1,1 @@
+{"call_codes":["x + 100"],"call_names":["<operator>.addition"],"control_structure_types":[],"language":"c","line_number":1,"method_filename":"g17_same_name_a.c","method_full_name":"golden_same_name","method_name":"golden_same_name","sample_id":"g17_same_name_a","schema_version":1,"source_file":"g17_same_name_a.c"}

@@ -1,0 +1,1 @@
+{"call_codes":["-x","x > 0"],"call_names":["<operator>.greaterThan","<operator>.minus"],"control_structure_types":["IF"],"language":"c","line_number":1,"method_filename":"g02_if_else.c","method_full_name":"golden_if_else","method_name":"golden_if_else","sample_id":"g02_if_else","schema_version":1,"source_file":"g02_if_else.c"}

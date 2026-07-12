@@ -1,0 +1,1 @@
+{"call_codes":["golden_snprintf(buffer, 64, \"value=\" PRIu64 GOLDEN_SUFFIX, value)"],"call_names":["golden_snprintf"],"control_structure_types":[],"language":"c","line_number":3,"method_filename":"g15_macro_string.c","method_full_name":"golden_macro_string","method_name":"golden_macro_string","sample_id":"g15_macro_string","schema_version":1,"source_file":"g15_macro_string.c"}

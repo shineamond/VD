@@ -1,0 +1,1 @@
+{"edges":[{"dst":3,"src":0,"type":"EDGE"},{"dst":0,"src":1,"type":"EDGE"},{"dst":1,"src":2,"type":"EDGE"}],"extras":["node [shape=\"rect\"];"],"nodes":[{"idx":0,"label":"RETURN, 2\nreturn x - 100;"},{"idx":1,"label":"<operator>.subtraction, 2\nx - 100"},{"idx":2,"label":"METHOD, 1\ngolden_same_name"},{"idx":3,"label":"METHOD_RETURN, 1\nint"}],"schema_version":1}

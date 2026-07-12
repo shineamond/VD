@@ -1,0 +1,1 @@
+{"call_codes":["x > 0","x--"],"call_names":["<operator>.greaterThan","<operator>.postDecrement"],"control_structure_types":["GOTO","IF"],"language":"c","line_number":1,"method_filename":"g07_goto_backward.c","method_full_name":"golden_goto_backward","method_name":"golden_goto_backward","sample_id":"g07_goto_backward","schema_version":1,"source_file":"g07_goto_backward.c"}

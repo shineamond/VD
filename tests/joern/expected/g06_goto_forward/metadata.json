@@ -1,0 +1,1 @@
+{"call_codes":["-1","x < 0"],"call_names":["<operator>.lessThan","<operator>.minus"],"control_structure_types":["GOTO","IF"],"language":"c","line_number":1,"method_filename":"g06_goto_forward.c","method_full_name":"golden_goto_forward","method_name":"golden_goto_forward","sample_id":"g06_goto_forward","schema_version":1,"source_file":"g06_goto_forward.c"}
