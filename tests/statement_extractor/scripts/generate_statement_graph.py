@@ -1,0 +1,719 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import re
+from collections import defaultdict, deque
+from pathlib import Path
+
+from statement_graph_utils import (
+    case_for_line, parse_case_labels, read_ast_spans, read_dot, recover_statement_span,
+)
+
+ABRUPT_TYPES = {"BREAK", "CONTINUE", "GOTO"}
+
+
+def build_ast(ast_edges):
+    parent = {dst: src for src, dst, _ in ast_edges}
+    children: dict[str, list[str]] = defaultdict(list)
+    for src, dst, _ in ast_edges:
+        children[src].append(dst)
+    return parent, children
+
+
+def source_statement(lines: list[str], start: int) -> tuple[str, int]:
+    text: list[str] = []
+    quote = None
+    escape = False
+    depth = 0
+    for line_no in range(start, len(lines) + 1):
+        line = lines[line_no - 1]
+        text.append(line.strip())
+        for char in line:
+            if escape:
+                escape = False
+                continue
+            if quote:
+                if char == "\\":
+                    escape = True
+                elif char == quote:
+                    quote = None
+                continue
+            if char in {'"', "'"}:
+                quote = char
+            elif char in "([{":
+                depth += 1
+            elif char in ")]}" and depth:
+                depth -= 1
+            elif char == ";" and depth == 0:
+                return " ".join(text).strip(), line_no
+    return " ".join(text).strip(), start
+
+
+def direct_block_child(node_id, parent, ast_nodes):
+    current = parent.get(node_id)
+    return current is not None and ast_nodes.get(current, {}).get("label") == "BLOCK"
+
+
+def has_ancestor_label(node_id, label, parent, ast_nodes):
+    current = parent.get(node_id)
+    while current is not None:
+        if ast_nodes.get(current, {}).get("label") == label:
+            return True
+        current = parent.get(current)
+    return False
+
+
+def condition_children(control_id, children, ast_nodes, cfg_ids):
+    return [
+        child for child in children.get(control_id, [])
+        if child in cfg_ids
+        and ast_nodes.get(child, {}).get("label") not in {"BLOCK", "JUMP_TARGET"}
+    ]
+
+
+def collect_descendants(root: str, children):
+    result = {root}
+    stack = list(children.get(root, []))
+    while stack:
+        node_id = stack.pop()
+        if node_id in result:
+            continue
+        result.add(node_id)
+        stack.extend(children.get(node_id, []))
+    return result
+
+
+def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, source_path):
+    parent, children = build_ast(ast_edges)
+    lines = source_path.read_text(encoding="utf-8").splitlines()
+    roots: list[dict] = []
+    claimed: set[str] = set()
+
+    for node_id, node in ast_nodes.items():
+        if node.get("label") != "PARAM":
+            continue
+        raw = ast_spans.get(node_id, {})
+        # C frontends may encode f(void) as a nameless synthetic parameter.
+        # It represents an empty parameter list, not a Statement IR parameter.
+        if (
+            not str(raw.get("name") or "").strip()
+            and str(raw.get("type_full_name") or "").strip() == "void"
+            and str(node.get("code") or "").strip() == "void"
+        ):
+            continue
+        roots.append({
+            "root": node_id,
+            "representative": node_id,
+            "kind": "parameter",
+            "code": str(node.get("code") or "").strip(),
+            "control_type": None,
+            "declared_name": raw.get("name") or None,
+            "declared_type": raw.get("type_full_name") or None,
+            "order": raw.get("order"),
+        })
+        claimed.add(node_id)
+
+    for node_id, node in ast_nodes.items():
+        if node.get("label") != "CONTROL_STRUCTURE":
+            continue
+        control_type = str(node.get("code") or "").split(" ", 1)[0].upper()
+        raw_type = str(ast_spans.get(node_id, {}).get("control_structure_type") or "").upper()
+        control_type = raw_type or control_type
+        if control_type in ABRUPT_TYPES:
+            continue
+        candidates = condition_children(node_id, children, ast_nodes, cfg_ids)
+        if not candidates:
+            continue
+        if control_type == "FOR":
+            selected = candidates
+        elif control_type == "DO":
+            selected = [candidates[-1]]
+        else:
+            selected = [candidates[0]]
+        for index, root_id in enumerate(selected):
+            root_node = ast_nodes[root_id]
+            kind = "predicate"
+            code = str(root_node.get("code") or "").strip()
+            representative = root_id
+            if control_type == "SWITCH":
+                kind = "switch_predicate"
+                control_line = ast_spans.get(node_id, {}).get("line_start") or node.get("line")
+                source_line = lines[control_line - 1] if isinstance(control_line, int) else ""
+                match = re.search(r"\bswitch\s*\((.*)\)", source_line)
+                selector = match.group(1).strip() if match else code
+                code = f"switch ({selector})"
+                representative = node_id
+            elif control_type == "FOR":
+                kind = ("for_init", "predicate", "for_update")[min(index, 2)]
+            roots.append({"root": root_id, "representative": representative,
+                          "kind": kind, "code": code, "control_type": control_type,
+                          "order": ast_spans.get(root_id, {}).get("order")})
+            claimed.update(collect_descendants(root_id, children))
+            claimed.add(node_id)
+
+    local_lines = {
+        ast_spans.get(node_id, {}).get("line_start") or node.get("line")
+        for node_id, node in ast_nodes.items()
+        if node.get("label") == "LOCAL"
+    }
+    direct_cfg_by_line: dict[int, list[str]] = defaultdict(list)
+    for node_id in cfg_ids:
+        line = ast_spans.get(node_id, {}).get("line_start") or ast_nodes.get(node_id, {}).get("line")
+        if isinstance(line, int) and direct_block_child(node_id, parent, ast_nodes):
+            direct_cfg_by_line[line].append(node_id)
+    for node_id in cfg_ids:
+        node = ast_nodes.get(node_id, {})
+        label = node.get("label")
+        if node_id in claimed or label in {"METHOD", "METHOD_RETURN"}:
+            continue
+        # Macro-expanded calls below RETURN are expression fragments, even when
+        # Joern exposes them as CFG nodes on the same source line.
+        if label != "RETURN" and has_ancestor_label(node_id, "RETURN", parent, ast_nodes):
+            continue
+        if not direct_block_child(node_id, parent, ast_nodes):
+            continue
+        line_start = ast_spans.get(node_id, {}).get("line_start") or node.get("line")
+        if not isinstance(line_start, int):
+            continue
+        # A line scan stops at the first semicolon. When several statements
+        # share a line, reconstruct each one from its direct CFG root instead.
+        if line_start not in local_lines and len(direct_cfg_by_line[line_start]) > 1:
+            code = str(node.get("code") or "").strip()
+            if label != "RETURN" and code and not code.endswith(";"):
+                code += ";"
+            line_end = line_start
+        else:
+            code, line_end = source_statement(lines, line_start)
+        kind = "return" if label == "RETURN" else (
+            "declaration" if line_start in local_lines else "statement"
+        )
+        roots.append({"root": node_id, "representative": node_id,
+                      "kind": kind, "code": code,
+                      "control_type": None, "forced_line_end": line_end,
+                      "order": ast_spans.get(node_id, {}).get("order")})
+        claimed.update(collect_descendants(node_id, children))
+
+    deduplicated = {}
+    preference = {"return": 3, "declaration": 2, "statement": 1}
+    for row in roots:
+        line_start = (
+            ast_spans.get(row["root"], {}).get("line_start")
+            or ast_nodes[row["root"]].get("line")
+        )
+        key = (line_start, re.sub(r"\s+", " ", row["code"]).strip())
+        row["aliases"] = [row["root"]]
+        existing = deduplicated.get(key)
+        if existing is None:
+            deduplicated[key] = row
+            continue
+        if preference.get(row["kind"], 0) > preference.get(existing["kind"], 0):
+            row["aliases"].extend(existing["aliases"])
+            deduplicated[key] = row
+        else:
+            existing["aliases"].append(row["root"])
+    roots = list(deduplicated.values())
+
+    kind_rank = {
+        "parameter": -1,
+        "declaration": 0,
+        "for_init": 1,
+        "predicate": 2,
+        "switch_predicate": 2,
+        "for_update": 3,
+        "statement": 4,
+        "return": 5,
+    }
+    # CPG AST order preserves source order for same-line parameters and
+    # statements; lexical code order would silently reorder them.
+    roots.sort(key=lambda row: (
+        ast_spans.get(row["root"], {}).get("line_start")
+        or ast_nodes[row["root"]].get("line") or -1,
+        kind_rank.get(row["kind"], 99),
+        row.get("order") if isinstance(row.get("order"), int) else 10**9,
+        row["code"], row["root"],
+    ))
+    owners: dict[str, str] = {}
+    nodes = []
+    for index, row in enumerate(roots):
+        root_id = row["root"]
+        span = recover_statement_span(
+            root_id, ast_nodes, ast_spans, children,
+            metadata["line_start"], metadata["line_end"],
+        )
+        line_end = row.get("forced_line_end") or span["line_end"]
+        node = {
+            "id": index,
+            "raw_id": row["representative"],
+            "analysis_roots": sorted(set(row.get("aliases", [root_id]))),
+            "kind": row["kind"],
+            "code": re.sub(r"\s+", " ", row["code"]).strip(),
+            "line_start": span["line_start"],
+            "line_end": line_end,
+            "control_type": row["control_type"],
+            "declared_name": row.get("declared_name"),
+            "declared_type": row.get("declared_type"),
+        }
+        if row["kind"] in {"declaration", "for_init"}:
+            line = span["line_start"]
+            locals_on_line = [
+                raw for raw in ast_spans.values()
+                if raw.get("label") == "LOCAL" and raw.get("line_start") == line
+            ]
+            if locals_on_line:
+                local = sorted(locals_on_line, key=lambda item: str(item.get("raw_id")))[0]
+                node["declared_name"] = local.get("name") or None
+                node["declared_type"] = local.get("type_full_name") or None
+        nodes.append(node)
+        owner_key = row["representative"]
+        for alias_root in row.get("aliases", [root_id]):
+            for raw_id in collect_descendants(alias_root, children):
+                owners[raw_id] = owner_key
+        owners[row["representative"]] = owner_key
+        if row["control_type"] and parent.get(root_id):
+            control_id = parent[root_id]
+            if ast_nodes.get(control_id, {}).get("label") == "CONTROL_STRUCTURE":
+                owners[control_id] = owner_key
+    return nodes, owners, parent, children
+
+
+def nearest_owner(node_id, owners, parent):
+    seen = set()
+    current = node_id
+    while current is not None and current not in seen:
+        seen.add(current)
+        if current in owners:
+            return owners[current]
+        current = parent.get(current)
+    return None
+
+
+def project_cfg(cfg_edges, owners, parent, ast_nodes):
+    adjacency: dict[str, list[str]] = defaultdict(list)
+    for src, dst, _ in cfg_edges:
+        adjacency[src].append(dst)
+    projected = set()
+    for raw_src in adjacency:
+        src_owner = nearest_owner(raw_src, owners, parent)
+        if src_owner is None:
+            continue
+        queue = deque(adjacency[raw_src])
+        seen = set()
+        while queue:
+            current = queue.popleft()
+            if current in seen:
+                continue
+            seen.add(current)
+            if ast_nodes.get(current, {}).get("label") == "METHOD_RETURN":
+                continue
+            dst_owner = nearest_owner(current, owners, parent)
+            if dst_owner is not None and dst_owner != src_owner:
+                projected.add((src_owner, dst_owner))
+                continue
+            queue.extend(adjacency.get(current, []))
+    return projected
+
+
+DDG_SYMBOL_RE = re.compile(
+    r"^(?:\*+)?[A-Za-z_]\w*(?:(?:->|\.)[A-Za-z_]\w*|\[[^\]]+\])*$"
+)
+SCALAR_DDG_SYMBOL_RE = re.compile(r"^[A-Za-z_]\w*$")
+
+
+def normalize_ddg_symbol(raw_label: str) -> str | None:
+    payload = html.unescape(raw_label.split(":", 1)[1]).strip()
+    if not payload or payload == "<RET>":
+        return None
+    return payload if DDG_SYMBOL_RE.fullmatch(payload) else None
+
+
+def project_dependencies(pdg_edges, owners, parent, ast_nodes):
+    projected: dict[tuple[str, str, str], set[str]] = defaultdict(set)
+    for src, dst, raw_label in pdg_edges:
+        edge_type = raw_label.split(":", 1)[0]
+        if edge_type not in {"CDG", "DDG"}:
+            continue
+        if ast_nodes.get(src, {}).get("label") == "METHOD_RETURN":
+            continue
+        if ast_nodes.get(dst, {}).get("label") == "METHOD_RETURN":
+            continue
+        src_owner = nearest_owner(src, owners, parent)
+        dst_owner = nearest_owner(dst, owners, parent)
+        if src_owner is None or dst_owner is None or src_owner == dst_owner:
+            continue
+        key = (edge_type, src_owner, dst_owner)
+        if edge_type == "DDG":
+            symbol = normalize_ddg_symbol(raw_label)
+            # Scalar DDG is reconstructed from REF bindings and CFG reaching
+            # definitions. Raw Joern scalar edges can originate from read-only
+            # expression fragments, so retaining them would create false defs.
+            if symbol is None or SCALAR_DDG_SYMBOL_RE.fullmatch(symbol):
+                continue
+            projected[key].add(symbol)
+        else:
+            projected[key]
+    return projected
+
+
+
+def ordered_ast_children(node_id, children, ast_spans):
+    return sorted(
+        children.get(node_id, []),
+        key=lambda child: (
+            ast_spans.get(child, {}).get("order")
+            if isinstance(ast_spans.get(child, {}).get("order"), int) else 10**9,
+            child,
+        ),
+    )
+
+
+def identifier_is_read(node_id, statement_root, parent, children, ast_nodes, ast_spans):
+    current = node_id
+    while current is not None and current != statement_root:
+        ancestor = parent.get(current)
+        if ancestor is None:
+            break
+        if ast_nodes.get(ancestor, {}).get("label") == "<operator>.assignment":
+            operands = ordered_ast_children(ancestor, children, ast_spans)
+            if operands and current in collect_descendants(operands[0], children):
+                # A plain identifier on the left is overwritten. Identifiers
+                # below *p, a[i], or field accesses are still read to compute
+                # the destination address.
+                return ast_nodes.get(operands[0], {}).get("label") != "IDENTIFIER"
+        current = ancestor
+    return True
+
+
+def declaration_owners(nodes, ast_nodes, ast_spans):
+    result = {
+        node["raw_id"]: node["raw_id"]
+        for node in nodes if node["kind"] == "parameter"
+    }
+    declarations_by_line: dict[int, list[str]] = defaultdict(list)
+    for node in nodes:
+        if node["kind"] in {"declaration", "for_init"} and isinstance(node["line_start"], int):
+            declarations_by_line[node["line_start"]].append(node["raw_id"])
+    for raw_id, raw in ast_spans.items():
+        if raw.get("label") != "LOCAL":
+            continue
+        owners = declarations_by_line.get(raw.get("line_start"), [])
+        if len(owners) == 1:
+            result[raw_id] = owners[0]
+    return result
+
+
+def statement_variable_facts(
+    statement_roots, parent, children, ast_nodes, ast_spans
+):
+    uses: dict[str, str] = {}
+    definitions: set[str] = set()
+
+    for statement_root in statement_roots:
+        descendants = collect_descendants(statement_root, children)
+        for raw_id in descendants:
+            raw = ast_spans.get(raw_id, {})
+            if raw.get("label") != "IDENTIFIER" or not raw.get("ref_id"):
+                continue
+            if not identifier_is_read(
+                raw_id, statement_root, parent, children, ast_nodes, ast_spans
+            ):
+                continue
+            ref_id = str(raw["ref_id"])
+            symbol = str(
+                raw.get("name") or ast_nodes.get(raw_id, {}).get("code") or ""
+            ).strip()
+            if symbol:
+                uses[ref_id] = symbol
+
+        for raw_id in descendants:
+            label = str(ast_nodes.get(raw_id, {}).get("label") or "")
+            operands = ordered_ast_children(raw_id, children, ast_spans)
+            lhs = operands[0] if operands else None
+            if label.startswith("<operator>.assignment"):
+                if ast_nodes.get(lhs, {}).get("label") == "IDENTIFIER":
+                    ref_id = ast_spans.get(lhs, {}).get("ref_id")
+                    if ref_id:
+                        definitions.add(str(ref_id))
+            elif label in {
+                "<operator>.postIncrement", "<operator>.postDecrement",
+                "<operator>.preIncrement", "<operator>.preDecrement",
+            }:
+                if ast_nodes.get(lhs, {}).get("label") == "IDENTIFIER":
+                    ref_id = ast_spans.get(lhs, {}).get("ref_id")
+                    if ref_id:
+                        definitions.add(str(ref_id))
+    return uses, definitions
+
+
+def merge_definition_maps(target, source):
+    for ref_id, owners in source.items():
+        target.setdefault(ref_id, set()).update(owners)
+
+
+def reaching_definition_inputs(nodes, cfg_edges, variable_facts):
+    executable = [node["raw_id"] for node in nodes if node["kind"] != "parameter"]
+    if not executable:
+        return {}
+    executable_set = set(executable)
+    predecessors: dict[str, set[str]] = defaultdict(set)
+    for src, dst in cfg_edges:
+        if src in executable_set and dst in executable_set:
+            predecessors[dst].add(src)
+
+    entry_roots = {root for root in executable if not predecessors[root]}
+    # A loop may be the first statement and still have a back-edge predecessor.
+    entry_roots.add(executable[0])
+    parameter_defs = {
+        node["raw_id"]: {node["raw_id"]}
+        for node in nodes if node["kind"] == "parameter"
+    }
+    in_maps = {root: {} for root in executable}
+    out_maps = {root: {} for root in executable}
+
+    changed = True
+    while changed:
+        changed = False
+        for root in executable:
+            incoming: dict[str, set[str]] = {}
+            for predecessor in predecessors[root]:
+                merge_definition_maps(incoming, out_maps[predecessor])
+            if root in entry_roots:
+                merge_definition_maps(incoming, parameter_defs)
+
+            outgoing = {
+                ref_id: set(owners) for ref_id, owners in incoming.items()
+            }
+            for ref_id in variable_facts[root][1]:
+                outgoing[ref_id] = {root}
+            if incoming != in_maps[root] or outgoing != out_maps[root]:
+                in_maps[root] = incoming
+                out_maps[root] = outgoing
+                changed = True
+    return in_maps
+
+
+def memory_accesses(statement_roots, parent, children, ast_nodes, ast_spans):
+    result = []
+    seen = set()
+    for statement_root in statement_roots:
+        for raw_id in collect_descendants(statement_root, children):
+            if raw_id in seen:
+                continue
+            seen.add(raw_id)
+            label = ast_nodes.get(raw_id, {}).get("label")
+            if label not in {"<operator>.indirection", "<operator>.indirectIndexAccess"}:
+                continue
+            code = re.sub(r"\s+", " ", str(ast_nodes[raw_id].get("code") or "")).strip()
+            if not code:
+                continue
+            # Text alone is insufficient for shadowed pointers. Declaration REF
+            # identities make two syntactically equal access paths distinct.
+            ref_ids = tuple(sorted({
+                str(ast_spans[child]["ref_id"])
+                for child in collect_descendants(raw_id, children)
+                if ast_spans.get(child, {}).get("label") == "IDENTIFIER"
+                and ast_spans.get(child, {}).get("ref_id")
+            }))
+            access_key = (code, ref_ids)
+            mode = "read"
+            ancestor = parent.get(raw_id)
+            assignment_label = str(ast_nodes.get(ancestor, {}).get("label") or "")
+            if assignment_label.startswith("<operator>.assignment"):
+                operands = ordered_ast_children(ancestor, children, ast_spans)
+                if operands and operands[0] == raw_id:
+                    mode = "write" if assignment_label == "<operator>.assignment" else "readwrite"
+            result.append((raw_id, access_key, code, mode))
+    return result
+
+
+def augment_syntax_dependencies(
+    dependencies, nodes, cfg_edges, parent, children, ast_nodes, ast_spans
+):
+    node_roots = {node["raw_id"] for node in nodes}
+    variable_facts = {
+        node["raw_id"]: statement_variable_facts(
+            node["analysis_roots"], parent, children, ast_nodes, ast_spans
+        )
+        for node in nodes if node["kind"] != "parameter"
+    }
+    reaching_inputs = reaching_definition_inputs(nodes, cfg_edges, variable_facts)
+
+    # REF identifies the declaration, while CFG reaching definitions decide
+    # which concrete write supplies each use. This prevents a killed parameter
+    # definition from remaining connected after a plain assignment.
+    for root, (uses, _) in variable_facts.items():
+        for ref_id, symbol in uses.items():
+            for src_owner in reaching_inputs[root].get(ref_id, set()):
+                if src_owner != root and src_owner in node_roots:
+                    dependencies[("DDG", src_owner, root)].add(symbol)
+
+    # Exact access paths provide a conservative may-DDG for memory writes and
+    # later reads. This intentionally does not infer aliases between distinct
+    # paths such as *p and a[i].
+    last_definition: dict[tuple[str, tuple[str, ...]], str] = {}
+    for node in sorted(nodes, key=lambda item: item["id"]):
+        if node["kind"] == "parameter":
+            continue
+        root = node["raw_id"]
+        accesses = memory_accesses(
+            node["analysis_roots"], parent, children, ast_nodes, ast_spans
+        )
+        for _, access_key, symbol, mode in accesses:
+            if mode in {"read", "readwrite"} and access_key in last_definition:
+                src_owner = last_definition[access_key]
+                if src_owner != root and src_owner in node_roots:
+                    dependencies[("DDG", src_owner, root)].add(symbol)
+        for _, access_key, _, mode in accesses:
+            if mode in {"write", "readwrite"}:
+                last_definition[access_key] = root
+
+
+def enclosing_control(node_id, parent, ast_nodes):
+    current = parent.get(node_id)
+    while current is not None:
+        node = ast_nodes.get(current, {})
+        if node.get("label") == "CONTROL_STRUCTURE":
+            return str(node.get("code") or "")
+        current = parent.get(current)
+    return ""
+
+
+def label_cfg(cfg_edges, nodes, case_labels, parent, children, ast_nodes):
+    by_raw = {node["raw_id"]: node for node in nodes}
+    outgoing: dict[str, list[str]] = defaultdict(list)
+    for src, dst in cfg_edges:
+        outgoing[src].append(dst)
+    switch_entries = {
+        by_raw[dst]["line_start"]
+        for src, destinations in outgoing.items()
+        if by_raw[src]["kind"] == "switch_predicate"
+        for dst in destinations
+    }
+    result = []
+    for src, dst in sorted(cfg_edges):
+        src_node = by_raw[src]
+        dst_node = by_raw[dst]
+        label = None
+        if src_node["kind"] == "switch_predicate":
+            label = case_for_line(case_labels, dst_node["line_start"])
+        elif len(outgoing[src]) > 1:
+            ordered = sorted(outgoing[src], key=lambda raw_id: (
+                by_raw[raw_id]["line_start"] or 10**9,
+                by_raw[raw_id]["code"], raw_id,
+            ))
+            control_code = enclosing_control(src, parent, ast_nodes)
+            true_target = None
+            # Line order can invert loop exits in nested constructs. AST body
+            # membership identifies the edge taken when the predicate is true.
+            if src_node.get("control_type") in {"FOR", "WHILE", "DO"}:
+                control_id = parent.get(src)
+                body_blocks = [
+                    child for child in children.get(control_id, [])
+                    if ast_nodes.get(child, {}).get("label") == "BLOCK"
+                ]
+                if body_blocks:
+                    body_nodes = collect_descendants(body_blocks[-1], children)
+                    body_targets = [target for target in ordered if target in body_nodes]
+                    if len(body_targets) == 1:
+                        true_target = body_targets[0]
+            if true_target is None:
+                true_target = ordered[-1] if any(
+                    keyword in control_code for keyword in ("goto", "break")
+                ) else ordered[0]
+            # Labels describe the evaluated predicate as written; unary `!`
+            # is part of that predicate and must not trigger another inversion.
+            label = "true" if dst == true_target else "false"
+        else:
+            src_case = case_for_line(case_labels, src_node["line_start"])
+            dst_case = case_for_line(case_labels, dst_node["line_start"])
+            if src_case and dst_case and src_case != dst_case:
+                if dst_node["line_start"] in switch_entries:
+                    label = "fallthrough"
+        result.append((src, dst, label))
+    return result
+
+
+def build_graph(sample_dir: Path, fixtures_root: Path):
+    metadata = json.loads((sample_dir / "metadata.json").read_text(encoding="utf-8"))
+    ast_nodes, ast_edges = read_dot(sample_dir / "ast.dot")
+    cfg_nodes, cfg_edges = read_dot(sample_dir / "cfg.dot")
+    _, pdg_edges = read_dot(sample_dir / "pdg.dot")
+    ast_spans = read_ast_spans(sample_dir / "ast_nodes.jsonl")
+    source_path = fixtures_root / metadata["language"] / metadata["source_file"]
+    nodes, owners, parent, children = build_statement_ir(
+        ast_nodes, ast_edges, ast_spans, set(cfg_nodes), metadata, source_path
+    )
+    id_by_raw = {node["raw_id"]: node["id"] for node in nodes}
+    case_labels = parse_case_labels(
+        source_path, metadata["line_start"], metadata["line_end"]
+    )
+    projected_cfg = project_cfg(cfg_edges, owners, parent, ast_nodes)
+    cfg = label_cfg(
+        projected_cfg, nodes, case_labels, parent, children, ast_nodes,
+    )
+    dependencies = project_dependencies(
+        pdg_edges, owners, parent, ast_nodes
+    )
+    augment_syntax_dependencies(
+        dependencies, nodes, projected_cfg, parent, children, ast_nodes, ast_spans
+    )
+    edges = []
+    for src, dst, label in cfg:
+        edges.append({"type": "CFG", "src": id_by_raw[src],
+                      "dst": id_by_raw[dst], "label": label, "symbols": []})
+    for (edge_type, src, dst), symbols in sorted(dependencies.items()):
+        edges.append({"type": edge_type, "src": id_by_raw[src],
+                      "dst": id_by_raw[dst], "label": None,
+                      "symbols": sorted(symbols)})
+    edges.sort(key=lambda edge: (
+        edge["type"], edge["src"], edge["dst"], edge["label"] or "",
+        tuple(edge["symbols"]),
+    ))
+    internal_node_fields = {"raw_id", "analysis_roots"}
+    public_nodes = [
+        {key: value for key, value in node.items() if key not in internal_node_fields}
+        for node in nodes
+    ]
+    return {
+        "schema_version": 2,
+        "abstraction": "statement_ir",
+        "sample_id": sample_dir.name,
+        "method": {
+            "name": metadata["method_name"],
+            "line_start": metadata["line_start"],
+            "line_end": metadata["line_end"],
+        },
+        "nodes": public_nodes,
+        "edges": edges,
+        "counts": {
+            "nodes": len(public_nodes),
+            "cfg_edges": sum(edge["type"] == "CFG" for edge in edges),
+            "cdg_edges": sum(edge["type"] == "CDG" for edge in edges),
+            "ddg_edges": sum(edge["type"] == "DDG" for edge in edges),
+        },
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--raw", type=Path, required=True)
+    parser.add_argument("--fixtures", type=Path, required=True)
+    parser.add_argument("--out-dir", type=Path, required=True)
+    args = parser.parse_args()
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    summary = []
+    for sample_dir in sorted(path for path in args.raw.iterdir() if path.is_dir()):
+        graph = build_graph(sample_dir, args.fixtures)
+        output = args.out_dir / f"{sample_dir.name}.json"
+        output.write_text(
+            json.dumps(graph, sort_keys=True, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+        )
+        summary.append({"sample_id": sample_dir.name, **graph["counts"]})
+    print(json.dumps(summary, indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,31 @@
+# sample_id	language	source_file	method_name	purpose
+p01_assignment	c	p01_assignment.c	probe_assignment	assignment and local flow
+p02_call_assignment	c	p02_call_assignment.c	probe_call_assignment	call used as initializer
+p03_return_call	c	p03_return_call.c	probe_return_call	call used by return
+p04_if_else	c	p04_if_else.c	probe_if_else	if else control flow
+p05_short_circuit	c	p05_short_circuit.c	probe_short_circuit	short circuit guard
+p06_for_continue	c	p06_for_continue.c	probe_for_continue	for loop and continue
+p07_while_break	c	p07_while_break.c	probe_while_break	while loop and break
+p08_do_while	c	p08_do_while.c	probe_do_while	do while loop
+p09_switch_fallthrough	c	p09_switch_fallthrough.c	probe_switch_fallthrough	switch fallthrough and break
+p10_goto	c	p10_goto.c	probe_goto	goto and jump target
+p11_ternary	c	p11_ternary.c	probe_ternary	conditional expression
+p12_local_declaration	c	p12_local_declaration.c	probe_local_declaration	local declarations
+p13_multiline_expression	c	p13_multiline_expression.c	probe_multiline_expression	multiline source span
+p14_cpp_method	cpp	p14_cpp_method.cpp	update	C++ method and reference
+p15_macro_define_use	c	p15_macro_define_use.c	probe_macro_define_use	active source macro expansion
+p16_nested_control	c	p16_nested_control.c	probe_nested_control	nested loop and conditional ownership
+p17_shadowing	c	p17_shadowing.c	probe_shadowing	local shadowing and data flow
+p18_nested_switch_loop	c	p18_nested_switch_loop.c	probe_nested_switch_loop	nested switch loop and abrupt flow
+p19_pointer_access	c	p19_pointer_access.c	probe_pointer_access	pointer member access paths
+p20_unnamed_parameter	cpp	p20_unnamed_parameter.cpp	probe_unnamed_parameter	unnamed C++ parameter
+p21_parameter_order	c	p21_parameter_order.c	probe_parameter_order	parameter source order
+p22_same_line_multi_declarator	c	p22_same_line_multi_declarator.c	probe_same_line_multi_declarator	multi declarator and same line statements
+p23_negated_dangling_else	c	p23_negated_dangling_else.c	probe_negated_dangling_else	negated outer predicate and dangling else
+p24_do_while_continue	c	p24_do_while_continue.c	probe_do_while_continue	do while continue and negated predicate
+p25_array_deref_write	c	p25_array_deref_write.c	probe_array_deref_write	array and dereference writes
+p26_pure_write	c	p26_pure_write.c	probe_pure_write	pure assignment write versus read
+p27_compound_deref	c	p27_compound_deref.c	probe_compound_deref	compound dereference read and write
+p28_distinct_index_access	c	p28_distinct_index_access.c	probe_distinct_index_access	distinct indexed access paths
+p29_pointer_shadowing	c	p29_pointer_shadowing.c	probe_pointer_shadowing	pointer shadowing with exact references
+p30_pointer_alias_boundary	c	p30_pointer_alias_boundary.c	probe_pointer_alias_boundary	pointer alias boundary without points to analysis

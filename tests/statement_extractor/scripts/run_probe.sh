@@ -1,0 +1,271 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PROBE_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+ROOT="$(cd -- "${PROBE_SCRIPT_DIR}/../../.." && pwd -P)"
+# shellcheck disable=SC1091
+source "${ROOT}/tests/joern/scripts/common.sh"
+
+PROBE_SC="${ROOT}/pipeline/joern/probe_statement_repr.sc"
+PROBE_CASES="${ROOT}/tests/statement_extractor/probe_cases.tsv"
+FIXTURES="${ROOT}/tests/statement_extractor/fixtures/core"
+GENERATOR="${PROBE_SCRIPT_DIR}/generate_statement_graph.py"
+GOLDEN_TOOL="${PROBE_SCRIPT_DIR}/statement_golden.py"
+GOLDEN_ROOT="${ROOT}/tests/statement_extractor/golden/statement_extractor_golden_v1"
+
+require_file "$PROBE_SC"
+require_file "$PROBE_CASES"
+require_file "$GENERATOR"
+require_file "$GOLDEN_TOOL"
+require_executable "$JOERN"
+require_executable "$JOERN_PARSE"
+
+run_dir="${STATEMENT_OUTPUT_DIR:-$(new_run_dir statement-probe)}"
+mkdir -p "${run_dir}/cpg" "${run_dir}/raw" "${run_dir}/summary"
+parse_cpg "${FIXTURES}/c" "${run_dir}/cpg/c.bin"
+parse_cpg "${FIXTURES}/cpp" "${run_dir}/cpg/cpp.bin"
+
+run_extract() {
+  local cpg_path="$1" language="$2"
+  local isolate_root="${run_dir}/isolate-${language}"
+  mkdir -p "${isolate_root}/scratch" "${isolate_root}/home"            "${isolate_root}/tmp" "${isolate_root}/workspace"
+  (
+    cd "${isolate_root}/scratch"
+    HOME="${isolate_root}/home" TMPDIR="${isolate_root}/tmp"       "$JOERN" $JOERN_SCRIPT_JVM_ARGS         --script "$PROBE_SC"         --param "cpgPath=$(realpath "$cpg_path")"         --param "casesTsv=$(realpath "$PROBE_CASES")"         --param "outDir=$(realpath "${run_dir}/raw")"         --param "workspaceDir=$(realpath "${isolate_root}/workspace")"         --param "language=$language"
+  )
+}
+
+run_extract "${run_dir}/cpg/c.bin" c
+run_extract "${run_dir}/cpg/cpp.bin" cpp
+python3 "$GENERATOR" --raw "${run_dir}/raw" --fixtures "$FIXTURES"   --out-dir "${run_dir}/summary/statement-candidates"
+
+python3 - "${run_dir}/summary/statement-candidates" <<'PY_ASSERT'
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+
+def load(name):
+    return json.loads((root / f"{name}.json").read_text(encoding="utf-8"))
+
+def codes(graph):
+    return [node["code"] for node in graph["nodes"] if node["kind"] != "parameter"]
+
+def parameters(graph):
+    return [node for node in graph["nodes"] if node["kind"] == "parameter"]
+
+def edges(graph, edge_type):
+    nodes = {node["id"]: node for node in graph["nodes"]}
+    return {(nodes[e["src"]]["code"], nodes[e["dst"]]["code"], e.get("label"))
+            for e in graph["edges"] if e["type"] == edge_type}
+
+def ddg_symbols(graph):
+    nodes = {node["id"]: node for node in graph["nodes"]}
+    return {(nodes[e["src"]]["code"], nodes[e["dst"]]["code"]): tuple(e["symbols"])
+            for e in graph["edges"] if e["type"] == "DDG"}
+
+paths = sorted(root.glob("*.json"))
+assert len(paths) == 30, len(paths)
+for path in paths:
+    graph = json.loads(path.read_text(encoding="utf-8"))
+    assert graph["schema_version"] == 2, path.name
+    assert graph["abstraction"] == "statement_ir", path.name
+    assert len({n["id"] for n in graph["nodes"]}) == len(graph["nodes"]), path.name
+    assert all("{" not in n["code"] for n in graph["nodes"]), path.name
+    parameter_ids = {n["id"] for n in graph["nodes"] if n["kind"] == "parameter"}
+    assert all(
+        edge["src"] not in parameter_ids and edge["dst"] not in parameter_ids
+        for edge in graph["edges"] if edge["type"] == "CFG"
+    ), path.name
+    seen = set()
+    for edge in graph["edges"]:
+        assert set(edge) == {"type", "src", "dst", "label", "symbols"}, (path.name, edge)
+        assert edge["symbols"] == sorted(set(edge["symbols"])), (path.name, edge)
+        if edge["type"] == "DDG":
+            assert edge["label"] is None and edge["symbols"], (path.name, edge)
+        else:
+            assert edge["symbols"] == [], (path.name, edge)
+        key = (edge["type"], edge["src"], edge["dst"], edge.get("label"))
+        assert key not in seen and edge["src"] != edge["dst"], (path.name, key)
+        seen.add(key)
+
+assert parameters(load("p02_call_assignment")) == []
+assert codes(load("p04_if_else")) == ["x > 0", "return x;", "return -x;"]
+assert codes(load("p05_short_circuit")) == ["p != 0 && *p > 0", "return *p;", "return 0;"]
+assert codes(load("p11_ternary")) == ["int y = x > 0 ? x : -x;", "return y;"]
+assert codes(load("p13_multiline_expression")) == ["int value = a + b * c;", "return value;"]
+
+for_graph = load("p06_for_continue")
+assert parameters(for_graph) == [{
+    "id": 0,
+    "kind": "parameter",
+    "code": "int n",
+    "line_start": 1,
+    "line_end": 1,
+    "control_type": None,
+    "declared_name": "n",
+    "declared_type": "int",
+}], parameters(for_graph)
+assert ("int n", "i < n", None) in edges(for_graph, "DDG")
+for_ddg = ddg_symbols(for_graph)
+assert for_ddg[("int n", "i < n")] == ("n",), for_ddg
+assert for_ddg[("i = 0", "i < n")] == ("i",), for_ddg
+assert for_ddg[("int sum = 0;", "sum += i;")] == ("sum",), for_ddg
+for_init = next(node for node in for_graph["nodes"] if node["kind"] == "for_init")
+assert for_init["code"] == "i = 0"
+assert for_init["declared_name"] == "i", for_init
+assert for_init["declared_type"] == "int", for_init
+
+short_cfg = edges(load("p05_short_circuit"), "CFG")
+assert short_cfg == {
+    ("p != 0 && *p > 0", "return *p;", "true"),
+    ("p != 0 && *p > 0", "return 0;", "false"),
+}
+switch_cfg = edges(load("p09_switch_fallthrough"), "CFG")
+for expected in {
+    ("switch (x)", "y += 1;", "case 0"),
+    ("switch (x)", "y += 2;", "case 1"),
+    ("switch (x)", "y = -1;", "default"),
+    ("y += 1;", "y += 2;", "fallthrough"),
+}:
+    assert expected in switch_cfg, expected
+
+nested_cfg = edges(load("p16_nested_control"), "CFG")
+assert ("total < n", "total += i;", "true") in nested_cfg
+assert ("total < n", "i++", "false") in nested_cfg
+
+shadow = load("p17_shadowing")
+shadow_params = parameters(shadow)
+assert [(node["code"], node["declared_name"]) for node in shadow_params] == [("int x", "x")]
+shadow_ddg = ddg_symbols(shadow)
+assert shadow_ddg[("int x = result + 1;", "result = x;")] == ("x",)
+assert shadow_ddg[("int x", "return result + x;")] == ("x",)
+assert ("int x = result + 1;", "return result + x;") not in shadow_ddg
+
+nested_switch_cfg = edges(load("p18_nested_switch_loop"), "CFG")
+for expected in {
+    ("n > 0", "switch (code)", "true"),
+    ("n > 0", "return result;", "false"),
+    ("switch (code)", "result += n;", "case 0"),
+    ("switch (code)", "code = 0;", "case 1"),
+    ("switch (code)", "result = -1;", "default"),
+}:
+    assert expected in nested_switch_cfg, expected
+
+pointer = load("p19_pointer_access")
+pointer_param = parameters(pointer)
+assert len(pointer_param) == 1 and pointer_param[0]["declared_type"] == "ProbeNode*"
+pointer_ddg = ddg_symbols(pointer)
+assert pointer_ddg[("struct ProbeNode *node", "int value = node->value;")] == ("node",)
+assert pointer_ddg[("struct ProbeNode *node", "node->next != 0")] == ("node",)
+
+unnamed = parameters(load("p20_unnamed_parameter"))
+assert [(node["declared_name"], node["declared_type"]) for node in unnamed] == [
+    (None, "int"), ("value", "int&"),
+]
+
+ordered = parameters(load("p21_parameter_order"))
+assert [node["declared_name"] for node in ordered] == ["z", "a", "middle"], ordered
+
+same_line = load("p22_same_line_multi_declarator")
+assert codes(same_line) == [
+    "int a = x, b = a + 1;", "a += b;", "b += a;", "return b;",
+]
+assert ("a += b;", "b += a;", None) in edges(same_line, "CFG")
+same_line_ddg = ddg_symbols(same_line)
+assert same_line_ddg[("int a = x, b = a + 1;", "a += b;")] == ("a", "b")
+assert same_line_ddg[("int a = x, b = a + 1;", "b += a;")] == ("b",)
+assert same_line_ddg[("a += b;", "b += a;")] == ("a",)
+
+negated_cfg = edges(load("p23_negated_dangling_else"), "CFG")
+for expected in {
+    ("!(a > 0)", "b > 0", "true"),
+    ("!(a > 0)", "result = 3;", "false"),
+    ("b > 0", "result = 1;", "true"),
+    ("b > 0", "result = 2;", "false"),
+}:
+    assert expected in negated_cfg, expected
+
+do_graph = load("p24_do_while_continue")
+do_cfg = edges(do_graph, "CFG")
+assert ("!(x <= 0)", "!(x < 0)", "true") in do_cfg
+assert ("!(x <= 0)", "return total;", "false") in do_cfg
+do_ddg = ddg_symbols(do_graph)
+assert ("!(x < 0)", "total += x;") not in do_ddg
+assert do_ddg[("int total = 0;", "total += x;")] == ("total",)
+assert do_ddg[("int x", "total += x;")] == ("x",)
+assert do_ddg[("x--;", "total += x;")] == ("x",)
+
+array_graph = load("p25_array_deref_write")
+assert codes(array_graph) == [
+    "array[index] = *value;",
+    "*value = array[index + 1];",
+    "return *value + array[index];",
+]
+assert [node["declared_name"] for node in parameters(array_graph)] == [
+    "array", "index", "value",
+]
+array_ddg = ddg_symbols(array_graph)
+for source, symbol in {
+    "int *array": "array",
+    "int index": "index",
+    "int *value": "value",
+}.items():
+    for target in codes(array_graph):
+        assert array_ddg[(source, target)] == (symbol,), (source, target, array_ddg)
+assert array_ddg[(
+    "array[index] = *value;",
+    "return *value + array[index];",
+)] == ("array[index]",), array_ddg
+assert array_ddg[(
+    "*value = array[index + 1];",
+    "return *value + array[index];",
+)] == ("*value",), array_ddg
+assert (
+    "array[index] = *value;",
+    "*value = array[index + 1];",
+) not in array_ddg
+
+pure_write = ddg_symbols(load("p26_pure_write"))
+assert ("int x", "x = 1;") not in pure_write
+assert ("int x", "return x;") not in pure_write
+assert pure_write == {("x = 1;", "return x;"): ("x",)}, pure_write
+
+compound = ddg_symbols(load("p27_compound_deref"))
+assert compound[("int *p", "*p += x;")] == ("p",)
+assert compound[("int x", "*p += x;")] == ("x",)
+assert compound[("*p += x;", "return *p;")] == ("*p",)
+
+distinct = ddg_symbols(load("p28_distinct_index_access"))
+assert distinct[("int *array", "array[i] = 1;")] == ("array",)
+assert distinct[("int i", "array[i] = 1;")] == ("i",)
+assert distinct[("int *array", "return array[j];")] == ("array",)
+assert distinct[("int j", "return array[j];")] == ("j",)
+assert ("array[i] = 1;", "return array[j];") not in distinct
+
+pointer_shadow = ddg_symbols(load("p29_pointer_shadowing"))
+assert pointer_shadow[("int *p", "int value = *p;")] == ("p",)
+assert pointer_shadow[("int *p", "return *p;")] == ("p",)
+assert pointer_shadow[("int *p = &value;", "*p = 1;")] == ("p",)
+assert ("*p = 1;", "return *p;") not in pointer_shadow
+
+alias_boundary = ddg_symbols(load("p30_pointer_alias_boundary"))
+assert alias_boundary[("int *p", "int *q = p;")] == ("p",)
+assert alias_boundary[("int *q = p;", "*q = 1;")] == ("q",)
+assert ("*q = 1;", "return *p;") not in alias_boundary
+print("Statement graph assertions: PASS")
+PY_ASSERT
+
+candidate="${run_dir}/summary/statement-candidates"
+if [[ "${STATEMENT_UPDATE_GOLDEN:-0}" == "1" ]]; then
+  python3 "$GOLDEN_TOOL" promote \
+    --candidate "$candidate" --golden "$GOLDEN_ROOT" \
+    --cases "$PROBE_CASES" --fixtures "$FIXTURES"
+elif [[ "${STATEMENT_SKIP_GOLDEN:-0}" != "1" ]]; then
+  python3 "$GOLDEN_TOOL" check \
+    --candidate "$candidate" --golden "$GOLDEN_ROOT" \
+    --cases "$PROBE_CASES" --fixtures "$FIXTURES"
+fi
+
+capture_toolchain "${run_dir}/toolchain.json"
+echo "Statement probe: PASS"
+echo "Artifacts: ${run_dir}"
