@@ -102,7 +102,7 @@
     },
     {
       "fixture_sha256": "bab68c4bb5be801ed8e980811c5684c14168e172ccce67bdb2779f440e801a2b",
-      "graph_sha256": "ca9aa5eb7996e6bd6dfc22c21c2081ac4fe4cfc4f290ca88672c7ab2531ee351",
+      "graph_sha256": "2a602c155fe244ee41aaa065461318eea4af6d57b288483d8314daa4493c9990",
       "language": "c",
       "method_name": "probe_local_declaration",
       "purpose": "local declarations",

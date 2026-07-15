@@ -92,6 +92,15 @@ assert parameters(load("p02_call_assignment")) == []
 assert codes(load("p04_if_else")) == ["x > 0", "return x;", "return -x;"]
 assert codes(load("p05_short_circuit")) == ["p != 0 && *p > 0", "return *p;", "return 0;"]
 assert codes(load("p11_ternary")) == ["int y = x > 0 ? x : -x;", "return y;"]
+local_declaration = load("p12_local_declaration")
+assert codes(local_declaration) == [
+    "int a;", "int b = 3;", "a = x + b;", "return a;",
+]
+local_cfg = edges(local_declaration, "CFG")
+assert ("int a;", "int b = 3;", None) in local_cfg
+local_ddg = ddg_symbols(local_declaration)
+assert ("int a;", "a = x + b;") not in local_ddg
+assert ("int a;", "return a;") not in local_ddg
 assert codes(load("p13_multiline_expression")) == ["int value = a + b * c;", "return value;"]
 
 for_graph = load("p06_for_continue")

@@ -196,6 +196,43 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
                       "order": ast_spans.get(node_id, {}).get("order")})
         claimed.update(collect_descendants(node_id, children))
 
+    represented_declaration_lines = {
+        ast_spans.get(row["root"], {}).get("line_start")
+        for row in roots if row["kind"] == "declaration"
+    }
+    bare_locals_by_line: dict[int, list[str]] = defaultdict(list)
+    for node_id, node in ast_nodes.items():
+        line = ast_spans.get(node_id, {}).get("line_start") or node.get("line")
+        if (
+            node.get("label") == "LOCAL"
+            and isinstance(line, int)
+            and direct_block_child(node_id, parent, ast_nodes)
+            and line not in represented_declaration_lines
+        ):
+            bare_locals_by_line[line].append(node_id)
+    for line_start, local_ids in sorted(bare_locals_by_line.items()):
+        ordered_locals = sorted(local_ids, key=lambda raw_id: (
+            ast_spans.get(raw_id, {}).get("order")
+            if isinstance(ast_spans.get(raw_id, {}).get("order"), int) else 10**9,
+            raw_id,
+        ))
+        root_id = ordered_locals[0]
+        code, line_end = source_statement(lines, line_start)
+        raw = ast_spans.get(root_id, {})
+        roots.append({
+            "root": root_id,
+            "representative": root_id,
+            "aliases": ordered_locals,
+            "kind": "declaration",
+            "code": code,
+            "control_type": None,
+            "declared_name": raw.get("name") or None,
+            "declared_type": raw.get("type_full_name") or None,
+            "forced_line_end": line_end,
+            "order": raw.get("order"),
+        })
+        claimed.update(ordered_locals)
+
     deduplicated = {}
     preference = {"return": 3, "declaration": 2, "statement": 1}
     for row in roots:
@@ -204,7 +241,7 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
             or ast_nodes[row["root"]].get("line")
         )
         key = (line_start, re.sub(r"\s+", " ", row["code"]).strip())
-        row["aliases"] = [row["root"]]
+        row["aliases"] = list(row.get("aliases", [row["root"]]))
         existing = deduplicated.get(key)
         if existing is None:
             deduplicated[key] = row
@@ -213,7 +250,7 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
             row["aliases"].extend(existing["aliases"])
             deduplicated[key] = row
         else:
-            existing["aliases"].append(row["root"])
+            existing["aliases"].extend(row["aliases"])
     roots = list(deduplicated.values())
 
     kind_rank = {
@@ -276,6 +313,7 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
             control_id = parent[root_id]
             if ast_nodes.get(control_id, {}).get("label") == "CONTROL_STRUCTURE":
                 owners[control_id] = owner_key
+    owners.update(declaration_owners(nodes, ast_nodes, ast_spans))
     return nodes, owners, parent, children
 
 
@@ -314,6 +352,95 @@ def project_cfg(cfg_edges, owners, parent, ast_nodes):
                 continue
             queue.extend(adjacency.get(current, []))
     return projected
+
+
+def augment_cfg_with_bare_declarations(
+    projected_cfg, nodes, cfg_ids, owners, parent, children, ast_nodes, ast_spans
+):
+    result = set(projected_cfg)
+    bare_declarations = [
+        node for node in nodes
+        if node["kind"] == "declaration"
+        and not any(root in cfg_ids for root in node["analysis_roots"])
+    ]
+    for node in sorted(bare_declarations, key=lambda item: item["id"]):
+        root = node["raw_id"]
+        block = parent.get(root)
+        if ast_nodes.get(block, {}).get("label") != "BLOCK":
+            continue
+        direct_children = sorted(children.get(block, []), key=lambda child: (
+            ast_spans.get(child, {}).get("order")
+            if isinstance(ast_spans.get(child, {}).get("order"), int) else 10**9,
+            child,
+        ))
+        aliases = set(node["analysis_roots"])
+        positions = [
+            index for index, child in enumerate(direct_children)
+            if child in aliases
+        ]
+        if not positions:
+            continue
+        first_position = min(positions)
+        last_position = max(positions)
+
+        previous_child = None
+        previous_owner = None
+        for child in reversed(direct_children[:first_position]):
+            owner = nearest_owner(child, owners, parent)
+            if owner is not None and owner != root:
+                previous_child = child
+                previous_owner = owner
+                break
+
+        next_owner = None
+        for child in direct_children[last_position + 1:]:
+            owner = nearest_owner(child, owners, parent)
+            if owner is not None and owner != root:
+                next_owner = owner
+                break
+
+        previous_owners = set()
+        if previous_child is not None:
+            for raw_id in collect_descendants(previous_child, children):
+                owner = nearest_owner(raw_id, owners, parent)
+                if owner is not None and owner != root:
+                    previous_owners.add(owner)
+
+        if next_owner is not None:
+            redirected = {
+                (src, dst) for src, dst in result
+                if dst == next_owner and src in previous_owners
+            }
+            if previous_child is None:
+                control_id = parent.get(block)
+                control_owner = nearest_owner(control_id, owners, parent)
+                if control_owner is not None and (control_owner, next_owner) in result:
+                    redirected.add((control_owner, next_owner))
+            for src, dst in redirected:
+                result.remove((src, dst))
+                result.add((src, root))
+            result.add((root, next_owner))
+            continue
+
+        outgoing = {
+            (src, dst) for src, dst in result
+            if src in previous_owners and dst not in previous_owners
+        }
+        for src, dst in outgoing:
+            result.remove((src, dst))
+            result.add((src, root))
+            result.add((root, dst))
+        if not outgoing and previous_owner is not None:
+            result.add((previous_owner, root))
+        if previous_child is None:
+            control_id = parent.get(block)
+            control_owner = nearest_owner(control_id, owners, parent)
+            if control_owner is not None:
+                targets = [dst for src, dst in result if src == control_owner]
+                result.add((control_owner, root))
+                for target in targets:
+                    result.add((root, target))
+    return result
 
 
 DDG_SYMBOL_RE = re.compile(
@@ -650,6 +777,10 @@ def build_graph(sample_dir: Path, fixtures_root: Path):
         source_path, metadata["line_start"], metadata["line_end"]
     )
     projected_cfg = project_cfg(cfg_edges, owners, parent, ast_nodes)
+    projected_cfg = augment_cfg_with_bare_declarations(
+        projected_cfg, nodes, set(cfg_nodes), owners, parent, children,
+        ast_nodes, ast_spans,
+    )
     cfg = label_cfg(
         projected_cfg, nodes, case_labels, parent, children, ast_nodes,
     )
