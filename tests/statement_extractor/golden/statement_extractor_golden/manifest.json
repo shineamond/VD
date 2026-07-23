@@ -1,0 +1,288 @@
+{
+  "case_count": 31,
+  "cases": [
+    {
+      "fixture_sha256": "3c087cb2fd2756d0dfdd4b79e5b80777bd2420dc1271d25fba994c2c3e5ff498",
+      "graph_sha256": "cb854fe35e05a18f10e55c6b42049bfccba1f4cc110be0c633fd2208024d19b5",
+      "language": "c",
+      "method_name": "probe_assignment",
+      "purpose": "assignment and local flow",
+      "sample_id": "p01_assignment",
+      "source_file": "p01_assignment.c"
+    },
+    {
+      "fixture_sha256": "6a7386ab438cfd0da11c7a6435a10a5207e5f1aca4f5d1ddebe1630f5656308c",
+      "graph_sha256": "b5c8168db8af92ba5b28c527b24c1d9c9a5d45f4c349bffa461062739bf0c136",
+      "language": "c",
+      "method_name": "probe_call_assignment",
+      "purpose": "call used as initializer",
+      "sample_id": "p02_call_assignment",
+      "source_file": "p02_call_assignment.c"
+    },
+    {
+      "fixture_sha256": "3467d1a590ab0e5f5dc9868640cf6e3de9cc53852c7a5b5f9a19bf60161191d6",
+      "graph_sha256": "2a066f44c347c1da50600ec3deec2013433ee5a203bd4ed65b1a40b135ed4fc6",
+      "language": "c",
+      "method_name": "probe_return_call",
+      "purpose": "call used by return",
+      "sample_id": "p03_return_call",
+      "source_file": "p03_return_call.c"
+    },
+    {
+      "fixture_sha256": "63464785a9a6d7a4b60f9c5e255705dd4ab16f0d534e1e2979f65a06defe14ba",
+      "graph_sha256": "b869f7190ac12779df068f67af87b711d80fe184a2f3c98f813e8debcdac14a6",
+      "language": "c",
+      "method_name": "probe_if_else",
+      "purpose": "if else control flow",
+      "sample_id": "p04_if_else",
+      "source_file": "p04_if_else.c"
+    },
+    {
+      "fixture_sha256": "20502e6e471cec30f307c451483f68a2cf13fdd33edc71501e1c5ac37705a102",
+      "graph_sha256": "0ca64aac9595f893d576379c2c06a75137e1283e1ea312647bbe87407484ee04",
+      "language": "c",
+      "method_name": "probe_short_circuit",
+      "purpose": "short circuit guard",
+      "sample_id": "p05_short_circuit",
+      "source_file": "p05_short_circuit.c"
+    },
+    {
+      "fixture_sha256": "f7f225de5d2e8c556b3f04ae3dae2fd92dabf9be970005583b396e69d12d573d",
+      "graph_sha256": "04b80c122a6bd07dda26add24db559f00648b390af253c875fb7ad38000f4d94",
+      "language": "c",
+      "method_name": "probe_for_continue",
+      "purpose": "for loop and continue",
+      "sample_id": "p06_for_continue",
+      "source_file": "p06_for_continue.c"
+    },
+    {
+      "fixture_sha256": "9e26b30e70262bfda48f47368c6b6d3b85cbcf57e093eaa805c53da7c0b67fa7",
+      "graph_sha256": "e2b3bf833d8c591339e6b3b74d3960d0b0f2776a394ac8a78be422ea6323b033",
+      "language": "c",
+      "method_name": "probe_while_break",
+      "purpose": "while loop and break",
+      "sample_id": "p07_while_break",
+      "source_file": "p07_while_break.c"
+    },
+    {
+      "fixture_sha256": "d8a1495f6456782cbe4e397eecc849328dc344afc157ae642b5774ecb4904c8a",
+      "graph_sha256": "4b7f46bf333aee8e234319cbfe9c7a9303a7dfc81670cc2af12e49ed2d776fa9",
+      "language": "c",
+      "method_name": "probe_do_while",
+      "purpose": "do while loop",
+      "sample_id": "p08_do_while",
+      "source_file": "p08_do_while.c"
+    },
+    {
+      "fixture_sha256": "5ed24b3e5a08e6d5fb5dc9ec93cc0f1f6ffeee58bc9be9f2fdd664069dac0c2c",
+      "graph_sha256": "0f968965e4d061d356f7515c027f4f3b77ac32c8757ec7a8c3bcdb6b29f08d9a",
+      "language": "c",
+      "method_name": "probe_switch_fallthrough",
+      "purpose": "switch fallthrough and break",
+      "sample_id": "p09_switch_fallthrough",
+      "source_file": "p09_switch_fallthrough.c"
+    },
+    {
+      "fixture_sha256": "403128e079580da5cf4af93a940c769495d6e9ca6baea287175ddbf66a735990",
+      "graph_sha256": "55f0b28e40a78f879092e5543fbcada425f6d25abd63acfed9a8aa44800753d9",
+      "language": "c",
+      "method_name": "probe_goto",
+      "purpose": "goto and jump target",
+      "sample_id": "p10_goto",
+      "source_file": "p10_goto.c"
+    },
+    {
+      "fixture_sha256": "ddf99b3eb919b399dc5ba65a1aabb9bfe90885ab882baacd6c89ae9600c466b5",
+      "graph_sha256": "3a12a60a8d3085fe0a6cec3f04e518fc1f840677ed7500247ceb634d8aaf97dc",
+      "language": "c",
+      "method_name": "probe_ternary",
+      "purpose": "conditional expression",
+      "sample_id": "p11_ternary",
+      "source_file": "p11_ternary.c"
+    },
+    {
+      "fixture_sha256": "bab68c4bb5be801ed8e980811c5684c14168e172ccce67bdb2779f440e801a2b",
+      "graph_sha256": "5e9f855f9a6dd998e60e8071325031ba0d1a208a1c8e6a4f2cfb162ad9a6a969",
+      "language": "c",
+      "method_name": "probe_local_declaration",
+      "purpose": "local declarations",
+      "sample_id": "p12_local_declaration",
+      "source_file": "p12_local_declaration.c"
+    },
+    {
+      "fixture_sha256": "3b995605e417c362957f7330a6b3522d88bb4f8852ecc495518fa2b63bf16a1d",
+      "graph_sha256": "c1832859b8946b3af13626e450580bff6ae0ba1f76910b5844949fca45ac6caa",
+      "language": "c",
+      "method_name": "probe_multiline_expression",
+      "purpose": "multiline source span",
+      "sample_id": "p13_multiline_expression",
+      "source_file": "p13_multiline_expression.c"
+    },
+    {
+      "fixture_sha256": "56912a7cd26cfddbe961cc2311ff324d8efd3f3b5bcefa9ed424fc7e434b6865",
+      "graph_sha256": "6167b4898e4a6d9cb28c3481e5cb536cdb9948b01dc46dd3b667998800f61099",
+      "language": "cpp",
+      "method_name": "update",
+      "purpose": "C++ method and reference",
+      "sample_id": "p14_cpp_method",
+      "source_file": "p14_cpp_method.cpp"
+    },
+    {
+      "fixture_sha256": "a60a8cfc7fb8f164384e3b7bbfc8d326cd0523ccc5cd4af7c51d8432d91831ad",
+      "graph_sha256": "2ad3b582e53a5e32a27870de5e946f5f809ffe94b8cfc2a92191da19f277735c",
+      "language": "c",
+      "method_name": "probe_macro_define_use",
+      "purpose": "active source macro expansion",
+      "sample_id": "p15_macro_define_use",
+      "source_file": "p15_macro_define_use.c"
+    },
+    {
+      "fixture_sha256": "95731f332f793ac387af4f06593e9cf10a7d35e5fc99e9f7a8197c7aa0178c47",
+      "graph_sha256": "c82ac02cc6b5594a8b5ec74b8e94d44420a0bb20eea5e4d9137f98a02319a435",
+      "language": "c",
+      "method_name": "probe_nested_control",
+      "purpose": "nested loop and conditional ownership",
+      "sample_id": "p16_nested_control",
+      "source_file": "p16_nested_control.c"
+    },
+    {
+      "fixture_sha256": "767ce47aed643f93d8c8ecc6e202f36c1c1b32f2d46f345a9b9094ddceb8c655",
+      "graph_sha256": "ff6c3623b040be4659b76d338f631c4700c770ac6a741b5215359d3b4a8c3d17",
+      "language": "c",
+      "method_name": "probe_shadowing",
+      "purpose": "local shadowing and data flow",
+      "sample_id": "p17_shadowing",
+      "source_file": "p17_shadowing.c"
+    },
+    {
+      "fixture_sha256": "94fcd205eb794f0875bebae569b6917c3cc1b93ac0aec6b1b1b468a8215ff09d",
+      "graph_sha256": "a38f3b347ceae9b3148bcf38668ae8100671cb1e9ceff5ded54eb37ab92e0867",
+      "language": "c",
+      "method_name": "probe_nested_switch_loop",
+      "purpose": "nested switch loop and abrupt flow",
+      "sample_id": "p18_nested_switch_loop",
+      "source_file": "p18_nested_switch_loop.c"
+    },
+    {
+      "fixture_sha256": "b250083edfd9441a57ea9187c48df2e0e4c3a54214a51efb0970ac554c185978",
+      "graph_sha256": "2f1fcd34e213758ba9b513797c4f998e87bac7f4618964fcee24edf1072f7170",
+      "language": "c",
+      "method_name": "probe_pointer_access",
+      "purpose": "pointer member access paths",
+      "sample_id": "p19_pointer_access",
+      "source_file": "p19_pointer_access.c"
+    },
+    {
+      "fixture_sha256": "cc5c03774546da6262d9660a3938d580af1dab72c0b034863a2d60044e46df69",
+      "graph_sha256": "f85c7c91dd8abbe5f26711425ef72b58fd1a0aa931a6f4aceadbf290ebf207e2",
+      "language": "cpp",
+      "method_name": "probe_unnamed_parameter",
+      "purpose": "unnamed C++ parameter",
+      "sample_id": "p20_unnamed_parameter",
+      "source_file": "p20_unnamed_parameter.cpp"
+    },
+    {
+      "fixture_sha256": "5e7ea204d8a96d8b3e4bd6cb89dbf568af409fa0e5097451cd775d17c10a387b",
+      "graph_sha256": "a218dfcb5e2a3ab83b759463bb6c523726220dff518ea8716540122f73bad940",
+      "language": "c",
+      "method_name": "probe_parameter_order",
+      "purpose": "parameter source order",
+      "sample_id": "p21_parameter_order",
+      "source_file": "p21_parameter_order.c"
+    },
+    {
+      "fixture_sha256": "ba6541ef36c63733f4252701a716d1e460e55c4cd680b3f9954d202b869c4f13",
+      "graph_sha256": "1c078993f4cab16d9b2ac2a1e33ffbf7841c9251ade9ded5d34b319154af51ed",
+      "language": "c",
+      "method_name": "probe_same_line_multi_declarator",
+      "purpose": "multi declarator and same line statements",
+      "sample_id": "p22_same_line_multi_declarator",
+      "source_file": "p22_same_line_multi_declarator.c"
+    },
+    {
+      "fixture_sha256": "0134f94e450a6e4f823e2bf81a0db6e95ddb42720b74f00c675605cb244e2ad5",
+      "graph_sha256": "b60f91d41b3a5261846d5e89f80174ac9490ce78ea728f490c5edac37f7b7c99",
+      "language": "c",
+      "method_name": "probe_negated_dangling_else",
+      "purpose": "negated outer predicate and dangling else",
+      "sample_id": "p23_negated_dangling_else",
+      "source_file": "p23_negated_dangling_else.c"
+    },
+    {
+      "fixture_sha256": "f6ab03657f6c0d0f6a7f771aa9f4a934c52b6eb98d6ee815a199e0ca783b4164",
+      "graph_sha256": "1693cd2595c32f30f2505b20c8d85b806fa6e5f6ea816f8ea72b62960ab111ba",
+      "language": "c",
+      "method_name": "probe_do_while_continue",
+      "purpose": "do while continue and negated predicate",
+      "sample_id": "p24_do_while_continue",
+      "source_file": "p24_do_while_continue.c"
+    },
+    {
+      "fixture_sha256": "a7359010fe586ed4e1a93257f13a115608ca1552e75dc24e7e873303cc6965d9",
+      "graph_sha256": "cda036f15ff916e5ed996d23ee55c8b859a58b5f5a2974f856cdf054d5beabd7",
+      "language": "c",
+      "method_name": "probe_array_deref_write",
+      "purpose": "array and dereference writes",
+      "sample_id": "p25_array_deref_write",
+      "source_file": "p25_array_deref_write.c"
+    },
+    {
+      "fixture_sha256": "854718ab1d761098ef730e95bf974abf4b5b629ac267f58ae641969273d729f0",
+      "graph_sha256": "0a79a519e585f4684616161adb73e465e0247283a3b136218926c56e62e6fa25",
+      "language": "c",
+      "method_name": "probe_pure_write",
+      "purpose": "pure assignment write versus read",
+      "sample_id": "p26_pure_write",
+      "source_file": "p26_pure_write.c"
+    },
+    {
+      "fixture_sha256": "2010371fb4bd4d4314cd39335b96263e921145c1f5ca691b0da0646049662d49",
+      "graph_sha256": "2a4f6490dc77766bdc6a5486029cb0d9368465d65a8bbe504eaf192ed3068982",
+      "language": "c",
+      "method_name": "probe_compound_deref",
+      "purpose": "compound dereference read and write",
+      "sample_id": "p27_compound_deref",
+      "source_file": "p27_compound_deref.c"
+    },
+    {
+      "fixture_sha256": "0ecea4d36ee1ece3b8464f885d3602f91a8ff86480899748f946d332f6860883",
+      "graph_sha256": "9c8009431a93b55739bb4be50ec396bc18d87a017e5c7e08ad72f5cc9631ecf6",
+      "language": "c",
+      "method_name": "probe_distinct_index_access",
+      "purpose": "distinct indexed access paths",
+      "sample_id": "p28_distinct_index_access",
+      "source_file": "p28_distinct_index_access.c"
+    },
+    {
+      "fixture_sha256": "daa163d29a68d9031a6decce333dc653d65c2edda873f1410e21b945d761d38e",
+      "graph_sha256": "7ca59346c3ca2432bda4cb5e13620cf51e98b13a47f2b27087a0bea47e832d3b",
+      "language": "c",
+      "method_name": "probe_pointer_shadowing",
+      "purpose": "pointer shadowing with exact references",
+      "sample_id": "p29_pointer_shadowing",
+      "source_file": "p29_pointer_shadowing.c"
+    },
+    {
+      "fixture_sha256": "8600d72df89c931bb2601e500d8d47d762fc033d4f28afff89ff5e0147dac2c2",
+      "graph_sha256": "02534eeb0a2ec00fb7e80a6ea80ed32028261c1d1d215dd15c1bea60a1d8905c",
+      "language": "c",
+      "method_name": "probe_pointer_alias_boundary",
+      "purpose": "pointer alias boundary without points to analysis",
+      "sample_id": "p30_pointer_alias_boundary",
+      "source_file": "p30_pointer_alias_boundary.c"
+    },
+    {
+      "fixture_sha256": "50ce60d3063262c71f86fe29f0267e215eca19d2bd4715af4318f63ac5261160",
+      "graph_sha256": "ed1b17b8ea1839f2cade297751e637e283fb7b15da536b359f0de40e2864a0fa",
+      "language": "c",
+      "method_name": "probe_scope_depth",
+      "purpose": "lexical compound and for declaration scope depth",
+      "sample_id": "p31_scope_depth",
+      "source_file": "p31_scope_depth.c"
+    }
+  ],
+  "graph_schema_version": 3,
+  "joern_version": "4.0.579",
+  "manifest_schema_version": 1,
+  "suite": "statement_extractor_golden"
+}

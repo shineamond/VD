@@ -52,6 +52,107 @@ def source_statement(lines: list[str], start: int) -> tuple[str, int]:
     return " ".join(text).strip(), start
 
 
+def source_parenthesized_payload(
+    lines: list[str], start: int, keyword: str
+) -> str | None:
+    source = "\n".join(lines[start - 1:])
+    match = re.search(rf"\b{re.escape(keyword)}\s*\(", source)
+    if match is None:
+        return None
+    open_index = source.find("(", match.start())
+    quote = None
+    escape = False
+    line_comment = False
+    block_comment = False
+    depth = 0
+    for index in range(open_index, len(source)):
+        char = source[index]
+        next_char = source[index + 1] if index + 1 < len(source) else ""
+        if line_comment:
+            if char == "\n":
+                line_comment = False
+            continue
+        if block_comment:
+            if char == "*" and next_char == "/":
+                block_comment = False
+            continue
+        if escape:
+            escape = False
+            continue
+        if quote:
+            if char == "\\":
+                escape = True
+            elif char == quote:
+                quote = None
+            continue
+        if char == "/" and next_char == "/":
+            line_comment = True
+            continue
+        if char == "/" and next_char == "*":
+            block_comment = True
+            continue
+        if char in {'"', "'"}:
+            quote = char
+            continue
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return source[open_index + 1:index]
+    return None
+
+
+def split_top_level(text: str, delimiter: str) -> list[str]:
+    result: list[str] = []
+    start = 0
+    quote = None
+    escape = False
+    line_comment = False
+    block_comment = False
+    depths = {"(": 0, "[": 0, "{": 0}
+    closing = {")": "(", "]": "[", "}": "{"}
+    for index, char in enumerate(text):
+        next_char = text[index + 1] if index + 1 < len(text) else ""
+        if line_comment:
+            if char == "\n":
+                line_comment = False
+            continue
+        if block_comment:
+            if char == "*" and next_char == "/":
+                block_comment = False
+            continue
+        if escape:
+            escape = False
+            continue
+        if quote:
+            if char == "\\":
+                escape = True
+            elif char == quote:
+                quote = None
+            continue
+        if char == "/" and next_char == "/":
+            line_comment = True
+            continue
+        if char == "/" and next_char == "*":
+            block_comment = True
+            continue
+        if char in {'"', "'"}:
+            quote = char
+            continue
+        if char in depths:
+            depths[char] += 1
+            continue
+        if char in closing and depths[closing[char]]:
+            depths[closing[char]] -= 1
+            continue
+        if char == delimiter and not any(depths.values()):
+            result.append(text[start:index].strip())
+            start = index + 1
+    result.append(text[start:].strip())
+    return result
+
+
 def direct_block_child(node_id, parent, ast_nodes):
     current = parent.get(node_id)
     return current is not None and ast_nodes.get(current, {}).get("label") == "BLOCK"
@@ -84,6 +185,37 @@ def collect_descendants(root: str, children):
         result.add(node_id)
         stack.extend(children.get(node_id, []))
     return result
+
+
+def is_source_compound_block(node_id, parent, ast_nodes):
+    node = ast_nodes.get(node_id, {})
+    if node.get("label") != "BLOCK":
+        return False
+    if ast_nodes.get(parent.get(node_id), {}).get("label") == "METHOD":
+        return False
+    return str(node.get("code") or "").lstrip().startswith("{")
+
+
+def control_introduces_scope(node_id, children, ast_nodes):
+    return (
+        ast_nodes.get(node_id, {}).get("label") == "CONTROL_STRUCTURE"
+        and any(
+            ast_nodes.get(child, {}).get("label") == "LOCAL"
+            for child in children.get(node_id, [])
+        )
+    )
+
+
+def lexical_scope_depth(node_id, parent, children, ast_nodes):
+    depth = 0
+    current = parent.get(node_id)
+    while current is not None:
+        if is_source_compound_block(current, parent, ast_nodes):
+            depth += 1
+        elif control_introduces_scope(current, children, ast_nodes):
+            depth += 1
+        current = parent.get(current)
+    return depth
 
 
 def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, source_path):
@@ -127,8 +259,15 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
         candidates = condition_children(node_id, children, ast_nodes, cfg_ids)
         if not candidates:
             continue
+        for_clauses = None
         if control_type == "FOR":
             selected = candidates
+            control_line = ast_spans.get(node_id, {}).get("line_start") or node.get("line")
+            if isinstance(control_line, int):
+                payload = source_parenthesized_payload(lines, control_line, "for")
+                clauses = split_top_level(payload, ";") if payload is not None else []
+                if len(clauses) == 3:
+                    for_clauses = clauses
         elif control_type == "DO":
             selected = [candidates[-1]]
         else:
@@ -139,7 +278,7 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
             code = str(root_node.get("code") or "").strip()
             representative = root_id
             if control_type == "SWITCH":
-                kind = "switch_predicate"
+                kind = "switch"
                 control_line = ast_spans.get(node_id, {}).get("line_start") or node.get("line")
                 source_line = lines[control_line - 1] if isinstance(control_line, int) else ""
                 match = re.search(r"\bswitch\s*\((.*)\)", source_line)
@@ -148,6 +287,11 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
                 representative = node_id
             elif control_type == "FOR":
                 kind = ("for_init", "predicate", "for_update")[min(index, 2)]
+                if kind == "for_init":
+                    source_code = for_clauses[0] if for_clauses else ""
+                    code = source_code or code
+                    if code and not code.endswith(";"):
+                        code += ";"
             roots.append({"root": root_id, "representative": representative,
                           "kind": kind, "code": code, "control_type": control_type,
                           "order": ast_spans.get(root_id, {}).get("order")})
@@ -258,7 +402,7 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
         "declaration": 0,
         "for_init": 1,
         "predicate": 2,
-        "switch_predicate": 2,
+        "switch": 2,
         "for_update": 3,
         "statement": 4,
         "return": 5,
@@ -289,6 +433,9 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
             "code": re.sub(r"\s+", " ", row["code"]).strip(),
             "line_start": span["line_start"],
             "line_end": line_end,
+            "scope_depth": lexical_scope_depth(
+                root_id, parent, children, ast_nodes
+            ),
             "control_type": row["control_type"],
             "declared_name": row.get("declared_name"),
             "declared_type": row.get("declared_type"),
@@ -715,7 +862,7 @@ def label_cfg(cfg_edges, nodes, case_labels, parent, children, ast_nodes):
     switch_entries = {
         by_raw[dst]["line_start"]
         for src, destinations in outgoing.items()
-        if by_raw[src]["kind"] == "switch_predicate"
+        if by_raw[src]["kind"] == "switch"
         for dst in destinations
     }
     result = []
@@ -723,7 +870,7 @@ def label_cfg(cfg_edges, nodes, case_labels, parent, children, ast_nodes):
         src_node = by_raw[src]
         dst_node = by_raw[dst]
         label = None
-        if src_node["kind"] == "switch_predicate":
+        if src_node["kind"] == "switch":
             label = case_for_line(case_labels, dst_node["line_start"])
         elif len(outgoing[src]) > 1:
             ordered = sorted(outgoing[src], key=lambda raw_id: (
@@ -808,7 +955,7 @@ def build_graph(sample_dir: Path, fixtures_root: Path):
         for node in nodes
     ]
     return {
-        "schema_version": 2,
+        "schema_version": 3,
         "abstraction": "statement_ir",
         "sample_id": sample_dir.name,
         "method": {

@@ -9,9 +9,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-SUITE_NAME = "statement_extractor_golden_v1"
+SUITE_NAME = "statement_extractor_golden"
 MANIFEST_SCHEMA_VERSION = 1
-GRAPH_SCHEMA_VERSION = 2
+GRAPH_SCHEMA_VERSION = 3
 JOERN_VERSION = "4.0.579"
 
 

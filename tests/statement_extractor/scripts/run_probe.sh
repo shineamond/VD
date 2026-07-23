@@ -11,7 +11,7 @@ PROBE_CASES="${ROOT}/tests/statement_extractor/probe_cases.tsv"
 FIXTURES="${ROOT}/tests/statement_extractor/fixtures/core"
 GENERATOR="${PROBE_SCRIPT_DIR}/generate_statement_graph.py"
 GOLDEN_TOOL="${PROBE_SCRIPT_DIR}/statement_golden.py"
-GOLDEN_ROOT="${ROOT}/tests/statement_extractor/golden/statement_extractor_golden_v1"
+GOLDEN_ROOT="${ROOT}/tests/statement_extractor/golden/statement_extractor_golden"
 
 require_file "$PROBE_SC"
 require_file "$PROBE_CASES"
@@ -64,12 +64,20 @@ def ddg_symbols(graph):
             for e in graph["edges"] if e["type"] == "DDG"}
 
 paths = sorted(root.glob("*.json"))
-assert len(paths) == 30, len(paths)
+assert len(paths) == 31, len(paths)
 for path in paths:
     graph = json.loads(path.read_text(encoding="utf-8"))
-    assert graph["schema_version"] == 2, path.name
+    assert graph["schema_version"] == 3, path.name
     assert graph["abstraction"] == "statement_ir", path.name
     assert len({n["id"] for n in graph["nodes"]}) == len(graph["nodes"]), path.name
+    assert all(set(node) == {
+        "id", "kind", "code", "line_start", "line_end", "scope_depth",
+        "control_type", "declared_name", "declared_type",
+    } for node in graph["nodes"]), path.name
+    assert all(
+        isinstance(node["scope_depth"], int) and node["scope_depth"] >= 0
+        for node in graph["nodes"]
+    ), path.name
     assert all("{" not in n["code"] for n in graph["nodes"]), path.name
     parameter_ids = {n["id"] for n in graph["nodes"] if n["kind"] == "parameter"}
     assert all(
@@ -110,6 +118,7 @@ assert parameters(for_graph) == [{
     "code": "int n",
     "line_start": 1,
     "line_end": 1,
+    "scope_depth": 0,
     "control_type": None,
     "declared_name": "n",
     "declared_type": "int",
@@ -117,10 +126,10 @@ assert parameters(for_graph) == [{
 assert ("int n", "i < n", None) in edges(for_graph, "DDG")
 for_ddg = ddg_symbols(for_graph)
 assert for_ddg[("int n", "i < n")] == ("n",), for_ddg
-assert for_ddg[("i = 0", "i < n")] == ("i",), for_ddg
+assert for_ddg[("int i = 0;", "i < n")] == ("i",), for_ddg
 assert for_ddg[("int sum = 0;", "sum += i;")] == ("sum",), for_ddg
 for_init = next(node for node in for_graph["nodes"] if node["kind"] == "for_init")
-assert for_init["code"] == "i = 0"
+assert for_init["code"] == "int i = 0;"
 assert for_init["declared_name"] == "i", for_init
 assert for_init["declared_type"] == "int", for_init
 
@@ -129,7 +138,10 @@ assert short_cfg == {
     ("p != 0 && *p > 0", "return *p;", "true"),
     ("p != 0 && *p > 0", "return 0;", "false"),
 }
-switch_cfg = edges(load("p09_switch_fallthrough"), "CFG")
+switch_graph = load("p09_switch_fallthrough")
+switch_node = next(node for node in switch_graph["nodes"] if node["control_type"] == "SWITCH")
+assert switch_node["kind"] == "switch", switch_node
+switch_cfg = edges(switch_graph, "CFG")
 for expected in {
     ("switch (x)", "y += 1;", "case 0"),
     ("switch (x)", "y += 2;", "case 1"),
@@ -261,6 +273,18 @@ alias_boundary = ddg_symbols(load("p30_pointer_alias_boundary"))
 assert alias_boundary[("int *p", "int *q = p;")] == ("p",)
 assert alias_boundary[("int *q = p;", "*q = 1;")] == ("q",)
 assert ("*q = 1;", "return *p;") not in alias_boundary
+
+scope_graph = load("p31_scope_depth")
+scope_by_code = {node["code"]: node["scope_depth"] for node in scope_graph["nodes"]}
+assert scope_by_code["int n"] == 0, scope_by_code
+assert scope_by_code["int outer = 0;"] == 0, scope_by_code
+assert scope_by_code["int inner = 1;"] == 1, scope_by_code
+assert scope_by_code["outer += inner;"] == 1, scope_by_code
+assert scope_by_code["int i = 0;"] == 1, scope_by_code
+assert scope_by_code["i < n"] == 1, scope_by_code
+assert scope_by_code["i++"] == 1, scope_by_code
+assert scope_by_code["outer += i;"] == 2, scope_by_code
+assert scope_by_code["return outer;"] == 0, scope_by_code
 print("Statement graph assertions: PASS")
 PY_ASSERT
 

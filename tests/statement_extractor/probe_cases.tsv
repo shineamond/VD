@@ -29,3 +29,4 @@ p27_compound_deref	c	p27_compound_deref.c	probe_compound_deref	compound derefere
 p28_distinct_index_access	c	p28_distinct_index_access.c	probe_distinct_index_access	distinct indexed access paths
 p29_pointer_shadowing	c	p29_pointer_shadowing.c	probe_pointer_shadowing	pointer shadowing with exact references
 p30_pointer_alias_boundary	c	p30_pointer_alias_boundary.c	probe_pointer_alias_boundary	pointer alias boundary without points to analysis
+p31_scope_depth	c	p31_scope_depth.c	probe_scope_depth	lexical compound and for declaration scope depth
