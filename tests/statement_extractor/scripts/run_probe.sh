@@ -64,10 +64,10 @@ def ddg_symbols(graph):
             for e in graph["edges"] if e["type"] == "DDG"}
 
 paths = sorted(root.glob("*.json"))
-assert len(paths) == 31, len(paths)
+assert len(paths) == 33, len(paths)
 for path in paths:
     graph = json.loads(path.read_text(encoding="utf-8"))
-    assert graph["schema_version"] == 3, path.name
+    assert graph["schema_version"] == 4, path.name
     assert graph["abstraction"] == "statement_ir", path.name
     assert len({n["id"] for n in graph["nodes"]}) == len(graph["nodes"]), path.name
     assert all(set(node) == {
@@ -285,6 +285,42 @@ assert scope_by_code["i < n"] == 1, scope_by_code
 assert scope_by_code["i++"] == 1, scope_by_code
 assert scope_by_code["outer += i;"] == 2, scope_by_code
 assert scope_by_code["return outer;"] == 0, scope_by_code
+
+array_loop = load("p32_array_loop_index")
+array_loop_cfg = edges(array_loop, "CFG")
+assert ("int i;", "i = 0;", None) in array_loop_cfg, array_loop_cfg
+assert ("int i;", "++i", None) not in array_loop_cfg, array_loop_cfg
+array_loop_ddg = ddg_symbols(array_loop)
+assert array_loop_ddg == {
+    ("int arr[]", "arr[i] = i;"): ("arr",),
+    ("int arr[]", "return arr[len / 2];"): ("arr",),
+    ("int len", "i < len / 2"): ("len",),
+    ("int len", "return arr[len / 2];"): ("len",),
+    ("i = 0;", "i < len / 2"): ("i",),
+    ("i = 0;", "++i"): ("i",),
+    ("i = 0;", "arr[i] = i;"): ("i",),
+    ("++i", "i < len / 2"): ("i",),
+    ("++i", "arr[i] = i;"): ("i",),
+}, array_loop_ddg
+assert ("int i;", "i = 0;") not in array_loop_ddg
+assert ("arr[i] = i;", "return arr[len / 2];") not in array_loop_ddg
+assert array_loop["method"]["name"] == "probe_array_loop_index", array_loop["method"]
+
+incremented = load("p33_incremented_index_access")
+assert incremented["method"]["name"] == "probe_incremented_index_access", incremented["method"]
+incremented_ddg = ddg_symbols(incremented)
+assert incremented_ddg[("int *value", "arr[i] = *value * 2;")] == ("value",), incremented_ddg
+assert incremented_ddg[("int *value", "return arr[i] + *value;")] == ("value",), incremented_ddg
+assert incremented_ddg[("int i = 0;", "arr[i] = *value * 2;")] == ("i",), incremented_ddg
+assert incremented_ddg[("int i = 0;", "arr[i++] = 0;")] == ("i",), incremented_ddg
+assert incremented_ddg[("arr[i++] = 0;", "arr[i] = arr[i] - 4;")] == ("i",), incremented_ddg
+assert incremented_ddg[("arr[i++] = 0;", "arr[++i] = 0;")] == ("i",), incremented_ddg
+assert incremented_ddg[("arr[++i] = 0;", "arr[i] = arr[i] / 3;")] == ("arr[i]", "i"), incremented_ddg
+assert incremented_ddg[("arr[++i] = 0;", "return arr[i] + *value;")] == ("i",), incremented_ddg
+assert incremented_ddg[("arr[i] = arr[i] / 3;", "return arr[i] + *value;")] == ("arr[i]",), incremented_ddg
+assert incremented_ddg[("arr[i++] = 0;", "arr[i] = arr[i] - 4;")] == ("i",), incremented_ddg
+assert ("arr[i] = *value * 2;", "arr[i] = arr[i] - 4;") not in incremented_ddg
+assert ("arr[i] = arr[i] - 4;", "arr[i] = arr[i] / 3;") not in incremented_ddg
 print("Statement graph assertions: PASS")
 PY_ASSERT
 

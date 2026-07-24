@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import html
 import json
 import re
 from collections import defaultdict, deque
@@ -501,6 +500,28 @@ def project_cfg(cfg_edges, owners, parent, ast_nodes):
     return projected
 
 
+def lexical_entry_owner(
+    node_id, owners, children, ast_nodes, ast_spans, excluded_owner
+):
+    label = ast_nodes.get(node_id, {}).get("label")
+    if label not in {"BLOCK", "CONTROL_STRUCTURE"}:
+        owner = owners.get(node_id)
+        if owner is not None and owner != excluded_owner:
+            return owner
+    ordered_children = sorted(children.get(node_id, []), key=lambda child: (
+        ast_spans.get(child, {}).get("order")
+        if isinstance(ast_spans.get(child, {}).get("order"), int) else 10**9,
+        child,
+    ))
+    for child in ordered_children:
+        owner = lexical_entry_owner(
+            child, owners, children, ast_nodes, ast_spans, excluded_owner
+        )
+        if owner is not None:
+            return owner
+    return None
+
+
 def augment_cfg_with_bare_declarations(
     projected_cfg, nodes, cfg_ids, owners, parent, children, ast_nodes, ast_spans
 ):
@@ -541,8 +562,10 @@ def augment_cfg_with_bare_declarations(
 
         next_owner = None
         for child in direct_children[last_position + 1:]:
-            owner = nearest_owner(child, owners, parent)
-            if owner is not None and owner != root:
+            owner = lexical_entry_owner(
+                child, owners, children, ast_nodes, ast_spans, root
+            )
+            if owner is not None:
                 next_owner = owner
                 break
 
@@ -590,24 +613,10 @@ def augment_cfg_with_bare_declarations(
     return result
 
 
-DDG_SYMBOL_RE = re.compile(
-    r"^(?:\*+)?[A-Za-z_]\w*(?:(?:->|\.)[A-Za-z_]\w*|\[[^\]]+\])*$"
-)
-SCALAR_DDG_SYMBOL_RE = re.compile(r"^[A-Za-z_]\w*$")
-
-
-def normalize_ddg_symbol(raw_label: str) -> str | None:
-    payload = html.unescape(raw_label.split(":", 1)[1]).strip()
-    if not payload or payload == "<RET>":
-        return None
-    return payload if DDG_SYMBOL_RE.fullmatch(payload) else None
-
-
 def project_dependencies(pdg_edges, owners, parent, ast_nodes):
     projected: dict[tuple[str, str, str], set[str]] = defaultdict(set)
     for src, dst, raw_label in pdg_edges:
-        edge_type = raw_label.split(":", 1)[0]
-        if edge_type not in {"CDG", "DDG"}:
+        if raw_label.split(":", 1)[0] != "CDG":
             continue
         if ast_nodes.get(src, {}).get("label") == "METHOD_RETURN":
             continue
@@ -617,19 +626,8 @@ def project_dependencies(pdg_edges, owners, parent, ast_nodes):
         dst_owner = nearest_owner(dst, owners, parent)
         if src_owner is None or dst_owner is None or src_owner == dst_owner:
             continue
-        key = (edge_type, src_owner, dst_owner)
-        if edge_type == "DDG":
-            symbol = normalize_ddg_symbol(raw_label)
-            # Scalar DDG is reconstructed from REF bindings and CFG reaching
-            # definitions. Raw Joern scalar edges can originate from read-only
-            # expression fragments, so retaining them would create false defs.
-            if symbol is None or SCALAR_DDG_SYMBOL_RE.fullmatch(symbol):
-                continue
-            projected[key].add(symbol)
-        else:
-            projected[key]
+        projected[("CDG", src_owner, dst_owner)]
     return projected
-
 
 
 def ordered_ast_children(node_id, children, ast_spans):
@@ -768,38 +766,204 @@ def reaching_definition_inputs(nodes, cfg_edges, variable_facts):
     return in_maps
 
 
-def memory_accesses(statement_roots, parent, children, ast_nodes, ast_spans):
+PURE_VALUE_OPERATORS = {
+    "<operator>.addition", "<operator>.subtraction",
+    "<operator>.multiplication", "<operator>.division",
+    "<operator>.modulo", "<operator>.shiftLeft",
+    "<operator>.arithmeticShiftRight", "<operator>.logicalShiftRight",
+    "<operator>.and", "<operator>.or", "<operator>.xor",
+    "<operator>.logicalAnd", "<operator>.logicalOr",
+    "<operator>.equals", "<operator>.notEquals",
+    "<operator>.lessThan", "<operator>.lessEqualsThan",
+    "<operator>.greaterThan", "<operator>.greaterEqualsThan",
+    "<operator>.minus", "<operator>.plus", "<operator>.not",
+    "<operator>.cast", "<operator>.addressOf",
+}
+PRE_UPDATE_OPERATORS = {
+    "<operator>.preIncrement", "<operator>.preDecrement",
+}
+POST_UPDATE_OPERATORS = {
+    "<operator>.postIncrement", "<operator>.postDecrement",
+}
+MEMORY_ACCESS_OPERATORS = {
+    "<operator>.indirection", "<operator>.indirectIndexAccess",
+}
+
+
+def identifier_value_key(raw_id, statement_root, reaching_inputs, ast_spans,
+                         use_current_definition=False):
+    raw = ast_spans.get(raw_id, {})
+    ref_id = raw.get("ref_id")
+    if not ref_id:
+        return None
+    ref_id = str(ref_id)
+    definitions = (
+        {statement_root} if use_current_definition
+        else reaching_inputs.get(statement_root, {}).get(ref_id, set())
+    )
+    if len(definitions) != 1:
+        return None
+    return ("identifier", ref_id, next(iter(definitions)))
+
+
+def expression_value_key(raw_id, statement_root, reaching_inputs,
+                         children, ast_nodes, ast_spans):
+    node = ast_nodes.get(raw_id, {})
+    label = str(node.get("label") or "")
+    ordered = ordered_ast_children(raw_id, children, ast_spans)
+    if label == "IDENTIFIER":
+        return identifier_value_key(
+            raw_id, statement_root, reaching_inputs, ast_spans
+        )
+    if label == "LITERAL":
+        return ("literal", str(node.get("code") or "").strip())
+    if label in PRE_UPDATE_OPERATORS and len(ordered) == 1:
+        operand = ordered[0]
+        if ast_nodes.get(operand, {}).get("label") != "IDENTIFIER":
+            return None
+        return identifier_value_key(
+            operand, statement_root, reaching_inputs, ast_spans,
+            use_current_definition=True,
+        )
+    if label in POST_UPDATE_OPERATORS and len(ordered) == 1:
+        return expression_value_key(
+            ordered[0], statement_root, reaching_inputs,
+            children, ast_nodes, ast_spans,
+        )
+    if label not in PURE_VALUE_OPERATORS or not ordered:
+        return None
+    operands = []
+    for child in ordered:
+        operand = expression_value_key(
+            child, statement_root, reaching_inputs,
+            children, ast_nodes, ast_spans,
+        )
+        if operand is None:
+            return None
+        operands.append(operand)
+    return ("operator", label, tuple(operands))
+
+
+def memory_location_key(raw_id, statement_root, reaching_inputs,
+                        children, ast_nodes, ast_spans):
+    label = str(ast_nodes.get(raw_id, {}).get("label") or "")
+    ordered = ordered_ast_children(raw_id, children, ast_spans)
+    if label == "<operator>.indirection" and len(ordered) == 1:
+        pointer = expression_value_key(
+            ordered[0], statement_root, reaching_inputs,
+            children, ast_nodes, ast_spans,
+        )
+        return None if pointer is None else ("dereference", pointer)
+    if label == "<operator>.indirectIndexAccess" and len(ordered) == 2:
+        base = expression_value_key(
+            ordered[0], statement_root, reaching_inputs,
+            children, ast_nodes, ast_spans,
+        )
+        index = expression_value_key(
+            ordered[1], statement_root, reaching_inputs,
+            children, ast_nodes, ast_spans,
+        )
+        if base is None or index is None:
+            return None
+        return ("index", base, index)
+    return None
+
+
+def memory_access_mode(raw_id, statement_root, parent, children,
+                       ast_nodes, ast_spans):
+    current = raw_id
+    while current is not None and current != statement_root:
+        ancestor = parent.get(current)
+        if ancestor is None:
+            break
+        label = str(ast_nodes.get(ancestor, {}).get("label") or "")
+        operands = ordered_ast_children(ancestor, children, ast_spans)
+        if label.startswith("<operator>.assignment") and operands:
+            lhs = operands[0]
+            lhs_nodes = collect_descendants(lhs, children)
+            if raw_id == lhs or raw_id in lhs_nodes:
+                return "write" if label == "<operator>.assignment" else "readwrite"
+            return "read"
+        if label in PRE_UPDATE_OPERATORS | POST_UPDATE_OPERATORS and operands:
+            operand_nodes = collect_descendants(operands[0], children)
+            if raw_id == operands[0] or raw_id in operand_nodes:
+                return "readwrite"
+        current = ancestor
+    return "read"
+
+
+def memory_accesses(statement_roots, statement_root, reaching_inputs,
+                    parent, children, ast_nodes, ast_spans):
     result = []
     seen = set()
-    for statement_root in statement_roots:
-        for raw_id in collect_descendants(statement_root, children):
-            if raw_id in seen:
-                continue
-            seen.add(raw_id)
-            label = ast_nodes.get(raw_id, {}).get("label")
-            if label not in {"<operator>.indirection", "<operator>.indirectIndexAccess"}:
-                continue
-            code = re.sub(r"\s+", " ", str(ast_nodes[raw_id].get("code") or "")).strip()
-            if not code:
-                continue
-            # Text alone is insufficient for shadowed pointers. Declaration REF
-            # identities make two syntactically equal access paths distinct.
-            ref_ids = tuple(sorted({
-                str(ast_spans[child]["ref_id"])
-                for child in collect_descendants(raw_id, children)
-                if ast_spans.get(child, {}).get("label") == "IDENTIFIER"
-                and ast_spans.get(child, {}).get("ref_id")
-            }))
-            access_key = (code, ref_ids)
-            mode = "read"
-            ancestor = parent.get(raw_id)
-            assignment_label = str(ast_nodes.get(ancestor, {}).get("label") or "")
-            if assignment_label.startswith("<operator>.assignment"):
-                operands = ordered_ast_children(ancestor, children, ast_spans)
-                if operands and operands[0] == raw_id:
-                    mode = "write" if assignment_label == "<operator>.assignment" else "readwrite"
-            result.append((raw_id, access_key, code, mode))
+    raw_ids = set()
+    for analysis_root in statement_roots:
+        raw_ids.update(collect_descendants(analysis_root, children))
+    for raw_id in sorted(raw_ids, key=lambda item: (
+        ast_spans.get(item, {}).get("line_start") or 10**9,
+        ast_spans.get(item, {}).get("order")
+        if isinstance(ast_spans.get(item, {}).get("order"), int) else 10**9,
+        item,
+    )):
+        if raw_id in seen:
+            continue
+        seen.add(raw_id)
+        if ast_nodes.get(raw_id, {}).get("label") not in MEMORY_ACCESS_OPERATORS:
+            continue
+        key = memory_location_key(
+            raw_id, statement_root, reaching_inputs,
+            children, ast_nodes, ast_spans,
+        )
+        if key is None:
+            continue
+        code = re.sub(
+            r"\s+", " ", str(ast_nodes[raw_id].get("code") or "")
+        ).strip()
+        if not code:
+            continue
+        mode = memory_access_mode(
+            raw_id, statement_root, parent, children, ast_nodes, ast_spans
+        )
+        result.append((key, code, mode))
     return result
+
+
+def merge_memory_maps(target, source):
+    for location, owners in source.items():
+        target.setdefault(location, set()).update(owners)
+
+
+def memory_reaching_inputs(nodes, cfg_edges, memory_facts):
+    executable = [node["raw_id"] for node in nodes if node["kind"] != "parameter"]
+    if not executable:
+        return {}
+    executable_set = set(executable)
+    predecessors: dict[str, set[str]] = defaultdict(set)
+    for src, dst in cfg_edges:
+        if src in executable_set and dst in executable_set:
+            predecessors[dst].add(src)
+    entry_roots = {root for root in executable if not predecessors[root]}
+    entry_roots.add(executable[0])
+    in_maps = {root: {} for root in executable}
+    out_maps = {root: {} for root in executable}
+    changed = True
+    while changed:
+        changed = False
+        for root in executable:
+            incoming = {}
+            for predecessor in predecessors[root]:
+                merge_memory_maps(incoming, out_maps[predecessor])
+            outgoing = {
+                location: set(owners) for location, owners in incoming.items()
+            }
+            for location, fact in memory_facts.get(root, {}).items():
+                if fact["write"]:
+                    outgoing[location] = {root}
+            if incoming != in_maps[root] or outgoing != out_maps[root]:
+                in_maps[root] = incoming
+                out_maps[root] = outgoing
+                changed = True
+    return in_maps
 
 
 def augment_syntax_dependencies(
@@ -823,25 +987,36 @@ def augment_syntax_dependencies(
                 if src_owner != root and src_owner in node_roots:
                     dependencies[("DDG", src_owner, root)].add(symbol)
 
-    # Exact access paths provide a conservative may-DDG for memory writes and
-    # later reads. This intentionally does not infer aliases between distinct
-    # paths such as *p and a[i].
-    last_definition: dict[tuple[str, tuple[str, ...]], str] = {}
-    for node in sorted(nodes, key=lambda item: item["id"]):
+    memory_facts = {}
+    for node in nodes:
         if node["kind"] == "parameter":
             continue
         root = node["raw_id"]
-        accesses = memory_accesses(
-            node["analysis_roots"], parent, children, ast_nodes, ast_spans
-        )
-        for _, access_key, symbol, mode in accesses:
-            if mode in {"read", "readwrite"} and access_key in last_definition:
-                src_owner = last_definition[access_key]
-                if src_owner != root and src_owner in node_roots:
-                    dependencies[("DDG", src_owner, root)].add(symbol)
-        for _, access_key, _, mode in accesses:
+        facts = {}
+        for location, symbol, mode in memory_accesses(
+            node["analysis_roots"], root, reaching_inputs,
+            parent, children, ast_nodes, ast_spans,
+        ):
+            fact = facts.setdefault(location, {
+                "read": False, "write": False, "symbols": set(),
+            })
+            if mode in {"read", "readwrite"}:
+                fact["read"] = True
+                fact["symbols"].add(symbol)
             if mode in {"write", "readwrite"}:
-                last_definition[access_key] = root
+                fact["write"] = True
+        memory_facts[root] = facts
+
+    memory_inputs = memory_reaching_inputs(nodes, cfg_edges, memory_facts)
+    for root, facts in memory_facts.items():
+        for location, fact in facts.items():
+            if not fact["read"]:
+                continue
+            for src_owner in memory_inputs[root].get(location, set()):
+                if src_owner == root or src_owner not in node_roots:
+                    continue
+                for symbol in fact["symbols"]:
+                    dependencies[("DDG", src_owner, root)].add(symbol)
 
 
 def enclosing_control(node_id, parent, ast_nodes):
@@ -955,7 +1130,7 @@ def build_graph(sample_dir: Path, fixtures_root: Path):
         for node in nodes
     ]
     return {
-        "schema_version": 3,
+        "schema_version": 4,
         "abstraction": "statement_ir",
         "sample_id": sample_dir.name,
         "method": {

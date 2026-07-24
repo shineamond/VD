@@ -11,7 +11,7 @@ from pathlib import Path
 
 SUITE_NAME = "statement_extractor_golden"
 MANIFEST_SCHEMA_VERSION = 1
-GRAPH_SCHEMA_VERSION = 3
+GRAPH_SCHEMA_VERSION = 4
 JOERN_VERSION = "4.0.579"
 
 
