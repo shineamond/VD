@@ -64,7 +64,7 @@ def ddg_symbols(graph):
             for e in graph["edges"] if e["type"] == "DDG"}
 
 paths = sorted(root.glob("*.json"))
-assert len(paths) == 36, len(paths)
+assert len(paths) == 38, len(paths)
 for path in paths:
     graph = json.loads(path.read_text(encoding="utf-8"))
     assert graph["schema_version"] == 4, path.name
@@ -342,6 +342,20 @@ for source in ("int i = 0;", "i = 1;"):
     assert ambiguous_index_ddg[(source, "arr[i] = 1;")] == ("i",), ambiguous_index_ddg
     assert ambiguous_index_ddg[(source, "return arr[i];")] == ("i",), ambiguous_index_ddg
 assert ("arr[i] = 1;", "return arr[i];") not in ambiguous_index_ddg
+
+full_branch_kill = load("p37_memory_full_branch_kill")
+assert full_branch_kill["method"]["name"] == "probe_memory_full_branch_kill", full_branch_kill["method"]
+full_branch_kill_ddg = ddg_symbols(full_branch_kill)
+assert full_branch_kill_ddg[("*p = 1;", "return *p;")] == ("*p",), full_branch_kill_ddg
+assert full_branch_kill_ddg[("*p = 2;", "return *p;")] == ("*p",), full_branch_kill_ddg
+assert ("*p = 0;", "return *p;") not in full_branch_kill_ddg, full_branch_kill_ddg
+
+branch_readwrite = load("p38_memory_branch_readwrite")
+assert branch_readwrite["method"]["name"] == "probe_memory_branch_readwrite", branch_readwrite["method"]
+branch_readwrite_ddg = ddg_symbols(branch_readwrite)
+assert branch_readwrite_ddg[("*p = 0;", "*p += 1;")] == ("*p",), branch_readwrite_ddg
+assert branch_readwrite_ddg[("*p = 0;", "return *p;")] == ("*p",), branch_readwrite_ddg
+assert branch_readwrite_ddg[("*p += 1;", "return *p;")] == ("*p",), branch_readwrite_ddg
 
 print("Statement graph assertions: PASS")
 PY_ASSERT

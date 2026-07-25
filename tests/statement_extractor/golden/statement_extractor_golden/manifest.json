@@ -1,5 +1,5 @@
 {
-  "case_count": 36,
+  "case_count": 38,
   "cases": [
     {
       "fixture_sha256": "3c087cb2fd2756d0dfdd4b79e5b80777bd2420dc1271d25fba994c2c3e5ff498",
@@ -324,6 +324,24 @@
       "purpose": "ambiguous scalar index suppresses must alias memory edge",
       "sample_id": "p36_ambiguous_index_join",
       "source_file": "p36_ambiguous_index_join.c"
+    },
+    {
+      "fixture_sha256": "4c3ce5aeab44f17396ec14e409beadda3a7d9d59e224d072ef2eaa38be9b2000",
+      "graph_sha256": "cbb134adb6c9265f569ccb490f809b21cd2afcf3c6766ebb19eb4b7f99df51d2",
+      "language": "c",
+      "method_name": "probe_memory_full_branch_kill",
+      "purpose": "both branch stores kill the incoming memory definition",
+      "sample_id": "p37_memory_full_branch_kill",
+      "source_file": "p37_memory_full_branch_kill.c"
+    },
+    {
+      "fixture_sha256": "ae17f00ee083bcc5b1e69266cdf224c95e158dccb8d031a37f561c6d9c20dd19",
+      "graph_sha256": "73bf65015a36567e92806c15ae4fa4143e2c9369b72ebd8707d90289445fca38",
+      "language": "c",
+      "method_name": "probe_memory_branch_readwrite",
+      "purpose": "branch read write consumes and replaces memory definition",
+      "sample_id": "p38_memory_branch_readwrite",
+      "source_file": "p38_memory_branch_readwrite.c"
     }
   ],
   "graph_schema_version": 4,

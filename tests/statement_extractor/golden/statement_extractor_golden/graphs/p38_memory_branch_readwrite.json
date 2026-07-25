@@ -1,0 +1,184 @@
+{
+  "abstraction": "statement_ir",
+  "counts": {
+    "cdg_edges": 1,
+    "cfg_edges": 4,
+    "ddg_edges": 7,
+    "nodes": 6
+  },
+  "edges": [
+    {
+      "dst": 4,
+      "label": null,
+      "src": 3,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 2,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 4,
+      "label": "true",
+      "src": 3,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 5,
+      "label": "false",
+      "src": 3,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 4,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "p"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "p"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "p"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "cond"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 2,
+      "symbols": [
+        "*p"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 2,
+      "symbols": [
+        "*p"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 4,
+      "symbols": [
+        "*p"
+      ],
+      "type": "DDG"
+    }
+  ],
+  "method": {
+    "line_end": 9,
+    "line_start": 1,
+    "name": "probe_memory_branch_readwrite"
+  },
+  "nodes": [
+    {
+      "code": "int *p",
+      "control_type": null,
+      "declared_name": "p",
+      "declared_type": "int*",
+      "id": 0,
+      "kind": "parameter",
+      "line_end": 1,
+      "line_start": 1,
+      "scope_depth": 0
+    },
+    {
+      "code": "int cond",
+      "control_type": null,
+      "declared_name": "cond",
+      "declared_type": "int",
+      "id": 1,
+      "kind": "parameter",
+      "line_end": 1,
+      "line_start": 1,
+      "scope_depth": 0
+    },
+    {
+      "code": "*p = 0;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 2,
+      "kind": "statement",
+      "line_end": 2,
+      "line_start": 2,
+      "scope_depth": 0
+    },
+    {
+      "code": "cond != 0",
+      "control_type": "IF",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 3,
+      "kind": "predicate",
+      "line_end": 4,
+      "line_start": 4,
+      "scope_depth": 0
+    },
+    {
+      "code": "*p += 1;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 4,
+      "kind": "statement",
+      "line_end": 5,
+      "line_start": 5,
+      "scope_depth": 1
+    },
+    {
+      "code": "return *p;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 5,
+      "kind": "return",
+      "line_end": 8,
+      "line_start": 8,
+      "scope_depth": 0
+    }
+  ],
+  "sample_id": "p38_memory_branch_readwrite",
+  "schema_version": 4
+}
