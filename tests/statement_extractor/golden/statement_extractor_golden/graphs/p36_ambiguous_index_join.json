@@ -1,0 +1,202 @@
+{
+  "abstraction": "statement_ir",
+  "counts": {
+    "cdg_edges": 1,
+    "cfg_edges": 5,
+    "ddg_edges": 7,
+    "nodes": 7
+  },
+  "edges": [
+    {
+      "dst": 4,
+      "label": null,
+      "src": 3,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 2,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 4,
+      "label": "true",
+      "src": 3,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 5,
+      "label": "false",
+      "src": 3,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 4,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 6,
+      "label": null,
+      "src": 5,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "arr"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 6,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "arr"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "cond"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 2,
+      "symbols": [
+        "i"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 6,
+      "label": null,
+      "src": 2,
+      "symbols": [
+        "i"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 4,
+      "symbols": [
+        "i"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 6,
+      "label": null,
+      "src": 4,
+      "symbols": [
+        "i"
+      ],
+      "type": "DDG"
+    }
+  ],
+  "method": {
+    "line_end": 8,
+    "line_start": 1,
+    "name": "probe_ambiguous_index_join"
+  },
+  "nodes": [
+    {
+      "code": "int arr[]",
+      "control_type": null,
+      "declared_name": "arr",
+      "declared_type": "int[]",
+      "id": 0,
+      "kind": "parameter",
+      "line_end": 1,
+      "line_start": 1,
+      "scope_depth": 0
+    },
+    {
+      "code": "int cond",
+      "control_type": null,
+      "declared_name": "cond",
+      "declared_type": "int",
+      "id": 1,
+      "kind": "parameter",
+      "line_end": 1,
+      "line_start": 1,
+      "scope_depth": 0
+    },
+    {
+      "code": "int i = 0;",
+      "control_type": null,
+      "declared_name": "i",
+      "declared_type": "int",
+      "id": 2,
+      "kind": "declaration",
+      "line_end": 2,
+      "line_start": 2,
+      "scope_depth": 0
+    },
+    {
+      "code": "cond != 0",
+      "control_type": "IF",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 3,
+      "kind": "predicate",
+      "line_end": 3,
+      "line_start": 3,
+      "scope_depth": 0
+    },
+    {
+      "code": "i = 1;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 4,
+      "kind": "statement",
+      "line_end": 4,
+      "line_start": 4,
+      "scope_depth": 1
+    },
+    {
+      "code": "arr[i] = 1;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 5,
+      "kind": "statement",
+      "line_end": 6,
+      "line_start": 6,
+      "scope_depth": 0
+    },
+    {
+      "code": "return arr[i];",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 6,
+      "kind": "return",
+      "line_end": 7,
+      "line_start": 7,
+      "scope_depth": 0
+    }
+  ],
+  "sample_id": "p36_ambiguous_index_join",
+  "schema_version": 4
+}

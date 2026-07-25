@@ -31,4 +31,7 @@ p29_pointer_shadowing	c	p29_pointer_shadowing.c	probe_pointer_shadowing	pointer 
 p30_pointer_alias_boundary	c	p30_pointer_alias_boundary.c	probe_pointer_alias_boundary	pointer alias boundary without points to analysis
 p31_scope_depth	c	p31_scope_depth.c	probe_scope_depth	lexical compound and for declaration scope depth
 p32_array_loop_index	c	p32_array_loop_index.c	probe_array_loop_index	loop index reaching definitions and distinct array access paths
-p33_incremented_index_access	c	p33_incremented_index_access.c	probe_incremented_index_access	incremented array indices and syntactic memory access paths
+p33_incremented_index_access	c	p33_incremented_index_access.c	probe_incremented_index_access	incremented array indices and must alias memory locations
+p34_memory_branch_join	c	p34_memory_branch_join.c	probe_memory_branch_join	memory reaching definitions across branch join
+p35_pointer_version_change	c	p35_pointer_version_change.c	probe_pointer_version_change	pointer scalar version changes memory location
+p36_ambiguous_index_join	c	p36_ambiguous_index_join.c	probe_ambiguous_index_join	ambiguous scalar index suppresses must alias memory edge

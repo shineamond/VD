@@ -64,7 +64,7 @@ def ddg_symbols(graph):
             for e in graph["edges"] if e["type"] == "DDG"}
 
 paths = sorted(root.glob("*.json"))
-assert len(paths) == 33, len(paths)
+assert len(paths) == 36, len(paths)
 for path in paths:
     graph = json.loads(path.read_text(encoding="utf-8"))
     assert graph["schema_version"] == 4, path.name
@@ -321,6 +321,28 @@ assert incremented_ddg[("arr[i] = arr[i] / 3;", "return arr[i] + *value;")] == (
 assert incremented_ddg[("arr[i++] = 0;", "arr[i] = arr[i] - 4;")] == ("i",), incremented_ddg
 assert ("arr[i] = *value * 2;", "arr[i] = arr[i] - 4;") not in incremented_ddg
 assert ("arr[i] = arr[i] - 4;", "arr[i] = arr[i] / 3;") not in incremented_ddg
+branch_memory = load("p34_memory_branch_join")
+assert branch_memory["method"]["name"] == "probe_memory_branch_join", branch_memory["method"]
+branch_memory_ddg = ddg_symbols(branch_memory)
+assert branch_memory_ddg[("*p = 0;", "return *p;")] == ("*p",), branch_memory_ddg
+assert branch_memory_ddg[("*p = 1;", "return *p;")] == ("*p",), branch_memory_ddg
+
+pointer_version = load("p35_pointer_version_change")
+assert pointer_version["method"]["name"] == "probe_pointer_version_change", pointer_version["method"]
+pointer_version_ddg = ddg_symbols(pointer_version)
+assert pointer_version_ddg[("int *p", "*p = 1;")] == ("p",), pointer_version_ddg
+assert pointer_version_ddg[("int *q", "p = q;")] == ("q",), pointer_version_ddg
+assert pointer_version_ddg[("p = q;", "return *p;")] == ("p",), pointer_version_ddg
+assert ("*p = 1;", "return *p;") not in pointer_version_ddg
+
+ambiguous_index = load("p36_ambiguous_index_join")
+assert ambiguous_index["method"]["name"] == "probe_ambiguous_index_join", ambiguous_index["method"]
+ambiguous_index_ddg = ddg_symbols(ambiguous_index)
+for source in ("int i = 0;", "i = 1;"):
+    assert ambiguous_index_ddg[(source, "arr[i] = 1;")] == ("i",), ambiguous_index_ddg
+    assert ambiguous_index_ddg[(source, "return arr[i];")] == ("i",), ambiguous_index_ddg
+assert ("arr[i] = 1;", "return arr[i];") not in ambiguous_index_ddg
+
 print("Statement graph assertions: PASS")
 PY_ASSERT
 

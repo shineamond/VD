@@ -1,5 +1,5 @@
 {
-  "case_count": 33,
+  "case_count": 36,
   "cases": [
     {
       "fixture_sha256": "3c087cb2fd2756d0dfdd4b79e5b80777bd2420dc1271d25fba994c2c3e5ff498",
@@ -294,9 +294,36 @@
       "graph_sha256": "d13ee58c28328e5e4c6cdb695c78c09b2c87634d96c29934b7a38f0e2e106229",
       "language": "c",
       "method_name": "probe_incremented_index_access",
-      "purpose": "incremented array indices and syntactic memory access paths",
+      "purpose": "incremented array indices and must alias memory locations",
       "sample_id": "p33_incremented_index_access",
       "source_file": "p33_incremented_index_access.c"
+    },
+    {
+      "fixture_sha256": "46a2eb70d63fbb7a21d723a59646dddb960bb023ce548315c9a066f0b45172b8",
+      "graph_sha256": "a0728a260bb8c9094803a0de01e01a91ea2c24eb1898d50e4f3d448b6f364f4d",
+      "language": "c",
+      "method_name": "probe_memory_branch_join",
+      "purpose": "memory reaching definitions across branch join",
+      "sample_id": "p34_memory_branch_join",
+      "source_file": "p34_memory_branch_join.c"
+    },
+    {
+      "fixture_sha256": "1cc8ea3a01080fdf94f1140ce20b1f15a8c87eb41168a5a03284d869d6442312",
+      "graph_sha256": "b3a0cb2b0ce7ea015e78b7daed11350ed429e67a1486fcdc1c04fcdc6c030052",
+      "language": "c",
+      "method_name": "probe_pointer_version_change",
+      "purpose": "pointer scalar version changes memory location",
+      "sample_id": "p35_pointer_version_change",
+      "source_file": "p35_pointer_version_change.c"
+    },
+    {
+      "fixture_sha256": "df079601e8cfdcb87259e7788f0dc77b04f156925af05dbb7e168493e7bf1d90",
+      "graph_sha256": "71474afb83ba778d463407546c143650b25770c15e8722d377b003702ce041c1",
+      "language": "c",
+      "method_name": "probe_ambiguous_index_join",
+      "purpose": "ambiguous scalar index suppresses must alias memory edge",
+      "sample_id": "p36_ambiguous_index_join",
+      "source_file": "p36_ambiguous_index_join.c"
     }
   ],
   "graph_schema_version": 4,

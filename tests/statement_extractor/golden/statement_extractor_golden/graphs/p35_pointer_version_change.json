@@ -1,0 +1,116 @@
+{
+  "abstraction": "statement_ir",
+  "counts": {
+    "cdg_edges": 0,
+    "cfg_edges": 2,
+    "ddg_edges": 3,
+    "nodes": 5
+  },
+  "edges": [
+    {
+      "dst": 3,
+      "label": null,
+      "src": 2,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 3,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "p"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "q"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 3,
+      "symbols": [
+        "p"
+      ],
+      "type": "DDG"
+    }
+  ],
+  "method": {
+    "line_end": 5,
+    "line_start": 1,
+    "name": "probe_pointer_version_change"
+  },
+  "nodes": [
+    {
+      "code": "int *p",
+      "control_type": null,
+      "declared_name": "p",
+      "declared_type": "int*",
+      "id": 0,
+      "kind": "parameter",
+      "line_end": 1,
+      "line_start": 1,
+      "scope_depth": 0
+    },
+    {
+      "code": "int *q",
+      "control_type": null,
+      "declared_name": "q",
+      "declared_type": "int*",
+      "id": 1,
+      "kind": "parameter",
+      "line_end": 1,
+      "line_start": 1,
+      "scope_depth": 0
+    },
+    {
+      "code": "*p = 1;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 2,
+      "kind": "statement",
+      "line_end": 2,
+      "line_start": 2,
+      "scope_depth": 0
+    },
+    {
+      "code": "p = q;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 3,
+      "kind": "statement",
+      "line_end": 3,
+      "line_start": 3,
+      "scope_depth": 0
+    },
+    {
+      "code": "return *p;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 4,
+      "kind": "return",
+      "line_end": 4,
+      "line_start": 4,
+      "scope_depth": 0
+    }
+  ],
+  "sample_id": "p35_pointer_version_change",
+  "schema_version": 4
+}
