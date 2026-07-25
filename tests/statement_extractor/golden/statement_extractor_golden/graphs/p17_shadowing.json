@@ -1,1 +1,198 @@
-{"abstraction":"statement_ir","counts":{"cdg_edges":2,"cfg_edges":5,"ddg_edges":7,"nodes":6},"edges":[{"dst":3,"label":null,"src":2,"symbols":[],"type":"CDG"},{"dst":4,"label":null,"src":2,"symbols":[],"type":"CDG"},{"dst":2,"label":null,"src":1,"symbols":[],"type":"CFG"},{"dst":3,"label":"true","src":2,"symbols":[],"type":"CFG"},{"dst":5,"label":"false","src":2,"symbols":[],"type":"CFG"},{"dst":4,"label":null,"src":3,"symbols":[],"type":"CFG"},{"dst":5,"label":null,"src":4,"symbols":[],"type":"CFG"},{"dst":1,"label":null,"src":0,"symbols":["x"],"type":"DDG"},{"dst":2,"label":null,"src":0,"symbols":["x"],"type":"DDG"},{"dst":5,"label":null,"src":0,"symbols":["x"],"type":"DDG"},{"dst":3,"label":null,"src":1,"symbols":["result"],"type":"DDG"},{"dst":5,"label":null,"src":1,"symbols":["result"],"type":"DDG"},{"dst":4,"label":null,"src":3,"symbols":["x"],"type":"DDG"},{"dst":5,"label":null,"src":4,"symbols":["result"],"type":"DDG"}],"method":{"line_end":8,"line_start":1,"name":"probe_shadowing"},"nodes":[{"code":"int x","control_type":null,"declared_name":"x","declared_type":"int","id":0,"kind":"parameter","line_end":1,"line_start":1,"scope_depth":0},{"code":"int result = x;","control_type":null,"declared_name":"result","declared_type":"int","id":1,"kind":"declaration","line_end":2,"line_start":2,"scope_depth":0},{"code":"x > 0","control_type":"IF","declared_name":null,"declared_type":null,"id":2,"kind":"predicate","line_end":3,"line_start":3,"scope_depth":0},{"code":"int x = result + 1;","control_type":null,"declared_name":"x","declared_type":"int","id":3,"kind":"declaration","line_end":4,"line_start":4,"scope_depth":1},{"code":"result = x;","control_type":null,"declared_name":null,"declared_type":null,"id":4,"kind":"statement","line_end":5,"line_start":5,"scope_depth":1},{"code":"return result + x;","control_type":null,"declared_name":null,"declared_type":null,"id":5,"kind":"return","line_end":7,"line_start":7,"scope_depth":0}],"sample_id":"p17_shadowing","schema_version":4}
+{
+  "abstraction": "statement_ir",
+  "counts": {
+    "cdg_edges": 2,
+    "cfg_edges": 5,
+    "ddg_edges": 7,
+    "nodes": 6
+  },
+  "edges": [
+    {
+      "dst": 3,
+      "label": null,
+      "src": 2,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 2,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 1,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 3,
+      "label": "true",
+      "src": 2,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 5,
+      "label": "false",
+      "src": 2,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 3,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 4,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 1,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "x"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "x"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "x"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "result"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "result"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 3,
+      "symbols": [
+        "x"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 4,
+      "symbols": [
+        "result"
+      ],
+      "type": "DDG"
+    }
+  ],
+  "method": {
+    "line_end": 8,
+    "line_start": 1,
+    "name": "probe_shadowing"
+  },
+  "nodes": [
+    {
+      "code": "int x",
+      "control_type": null,
+      "declared_name": "x",
+      "declared_type": "int",
+      "id": 0,
+      "kind": "parameter",
+      "line_end": 1,
+      "line_start": 1,
+      "scope_depth": 0
+    },
+    {
+      "code": "int result = x;",
+      "control_type": null,
+      "declared_name": "result",
+      "declared_type": "int",
+      "id": 1,
+      "kind": "declaration",
+      "line_end": 2,
+      "line_start": 2,
+      "scope_depth": 0
+    },
+    {
+      "code": "x > 0",
+      "control_type": "IF",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 2,
+      "kind": "predicate",
+      "line_end": 3,
+      "line_start": 3,
+      "scope_depth": 0
+    },
+    {
+      "code": "int x = result + 1;",
+      "control_type": null,
+      "declared_name": "x",
+      "declared_type": "int",
+      "id": 3,
+      "kind": "declaration",
+      "line_end": 4,
+      "line_start": 4,
+      "scope_depth": 1
+    },
+    {
+      "code": "result = x;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 4,
+      "kind": "statement",
+      "line_end": 5,
+      "line_start": 5,
+      "scope_depth": 1
+    },
+    {
+      "code": "return result + x;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 5,
+      "kind": "return",
+      "line_end": 7,
+      "line_start": 7,
+      "scope_depth": 0
+    }
+  ],
+  "sample_id": "p17_shadowing",
+  "schema_version": 4
+}

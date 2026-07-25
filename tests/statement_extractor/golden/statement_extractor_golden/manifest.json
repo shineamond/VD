@@ -3,7 +3,7 @@
   "cases": [
     {
       "fixture_sha256": "3c087cb2fd2756d0dfdd4b79e5b80777bd2420dc1271d25fba994c2c3e5ff498",
-      "graph_sha256": "f54f6adf0aab60ff58e7b3e251e84de2786546f3cbc14e1ed5a945601146f41b",
+      "graph_sha256": "67430548d8a9217edb7020a8415fb0b5dd74fa9415a9ab1a0a276ffe9c5e74eb",
       "language": "c",
       "method_name": "probe_assignment",
       "purpose": "assignment and local flow",
@@ -12,7 +12,7 @@
     },
     {
       "fixture_sha256": "6a7386ab438cfd0da11c7a6435a10a5207e5f1aca4f5d1ddebe1630f5656308c",
-      "graph_sha256": "be493a51cd072b8ecdf62feb68e711a329c6da6a9db3fca5fa5fd92fe9df3a82",
+      "graph_sha256": "c60accd34b9655195a972006afc0df9b861fe8685a31e48a3191aa305287f29b",
       "language": "c",
       "method_name": "probe_call_assignment",
       "purpose": "call used as initializer",
@@ -21,7 +21,7 @@
     },
     {
       "fixture_sha256": "3467d1a590ab0e5f5dc9868640cf6e3de9cc53852c7a5b5f9a19bf60161191d6",
-      "graph_sha256": "2d18dbb91bfb0ddd141b0ec62ee12025af2876ee3f1127b209a27a858bf7654a",
+      "graph_sha256": "6559791f1e1e05648ffab8b4433963992446dcb63fb157f30be986630fbe5258",
       "language": "c",
       "method_name": "probe_return_call",
       "purpose": "call used by return",
@@ -30,7 +30,7 @@
     },
     {
       "fixture_sha256": "63464785a9a6d7a4b60f9c5e255705dd4ab16f0d534e1e2979f65a06defe14ba",
-      "graph_sha256": "cb1a7e71a446bfd152f1ce7de22023b01362d272053567edbbaafd1621bfc3ef",
+      "graph_sha256": "53c3ff5e0d201262435cafc863d6ef1fc9b74ca1c3153ad64c5515712ee71740",
       "language": "c",
       "method_name": "probe_if_else",
       "purpose": "if else control flow",
@@ -39,7 +39,7 @@
     },
     {
       "fixture_sha256": "20502e6e471cec30f307c451483f68a2cf13fdd33edc71501e1c5ac37705a102",
-      "graph_sha256": "009b1f5fb4d8e1bb228bdff244fcb277a00eefc95dc5b0b50df2888857e39ff7",
+      "graph_sha256": "a0d7938f79dd42cc75e410a97b375d57f4c23ff527ae02d90a19df1ca47073e0",
       "language": "c",
       "method_name": "probe_short_circuit",
       "purpose": "short circuit guard",
@@ -48,7 +48,7 @@
     },
     {
       "fixture_sha256": "f7f225de5d2e8c556b3f04ae3dae2fd92dabf9be970005583b396e69d12d573d",
-      "graph_sha256": "139ff423aaa3d1fa57a26deff7d525abac045f12806724a2a1269115cd703259",
+      "graph_sha256": "2d7454312f8b4491385b66ecf46689411794052f6073954c743c151f88b7c594",
       "language": "c",
       "method_name": "probe_for_continue",
       "purpose": "for loop and continue",
@@ -57,7 +57,7 @@
     },
     {
       "fixture_sha256": "9e26b30e70262bfda48f47368c6b6d3b85cbcf57e093eaa805c53da7c0b67fa7",
-      "graph_sha256": "4e20548f043bec9e05925682d898c427c04429902ed4b0a81e6b8e7cb29bf55f",
+      "graph_sha256": "c697bb02bbca21ec474b3692015bc9e81e520752ba57b7a19c9b5db746197ce6",
       "language": "c",
       "method_name": "probe_while_break",
       "purpose": "while loop and break",
@@ -66,7 +66,7 @@
     },
     {
       "fixture_sha256": "d8a1495f6456782cbe4e397eecc849328dc344afc157ae642b5774ecb4904c8a",
-      "graph_sha256": "4b65c23d2fb247c81b75020ca28d28111ad44891c02186c9bbc37c2a28b1b559",
+      "graph_sha256": "eaefef3cfb2771cbaacde3d2b05dfb47139bb8ca6952980651d5bd9518d3c4f6",
       "language": "c",
       "method_name": "probe_do_while",
       "purpose": "do while loop",
@@ -75,7 +75,7 @@
     },
     {
       "fixture_sha256": "5ed24b3e5a08e6d5fb5dc9ec93cc0f1f6ffeee58bc9be9f2fdd664069dac0c2c",
-      "graph_sha256": "f0bbe3014aa7b51a28e3222a61240559fe1b9231306004c3bc66bf0a54bbc21e",
+      "graph_sha256": "db16ac3fed3c79d547e426d0e1587cbc1941e0f062ae8556278dca12bd2a5325",
       "language": "c",
       "method_name": "probe_switch_fallthrough",
       "purpose": "switch fallthrough and break",
@@ -84,7 +84,7 @@
     },
     {
       "fixture_sha256": "403128e079580da5cf4af93a940c769495d6e9ca6baea287175ddbf66a735990",
-      "graph_sha256": "00fe8d9eaa83eebaabaaa27b44882dbaf157ff6950d132422949c6d2e1e56f3a",
+      "graph_sha256": "4e36928940cdd5c3d382cd4e7c7fcc22c60701e94e35f51c7380b9c659c679ca",
       "language": "c",
       "method_name": "probe_goto",
       "purpose": "goto and jump target",
@@ -93,7 +93,7 @@
     },
     {
       "fixture_sha256": "ddf99b3eb919b399dc5ba65a1aabb9bfe90885ab882baacd6c89ae9600c466b5",
-      "graph_sha256": "bd76fe94459e329d2ac67e77dde4748fbe84dd6c8d631d4c2b125eef411e32af",
+      "graph_sha256": "dbef6c3f5390b88233bb10cb7a77c6fc5fd7d3a4ce7197d91bab33f9272685d3",
       "language": "c",
       "method_name": "probe_ternary",
       "purpose": "conditional expression",
@@ -102,7 +102,7 @@
     },
     {
       "fixture_sha256": "bab68c4bb5be801ed8e980811c5684c14168e172ccce67bdb2779f440e801a2b",
-      "graph_sha256": "b4258543ae8deceff2a01791f4223beb47008c97eb09337c06c7bf9cc31f9f0c",
+      "graph_sha256": "e37d30ce1b92a1f4d4ec014f1c6cfebfe6a5f15c8d293f44d09a9a1b20f5760e",
       "language": "c",
       "method_name": "probe_local_declaration",
       "purpose": "local declarations",
@@ -111,7 +111,7 @@
     },
     {
       "fixture_sha256": "3b995605e417c362957f7330a6b3522d88bb4f8852ecc495518fa2b63bf16a1d",
-      "graph_sha256": "4017968441be6be7a2e080e520974ab27dc678c68d147f58ed44ba4cd59325d0",
+      "graph_sha256": "deaddca635f617a011d18788f82007f39a320f36ca1a7957ef51464f6236e1af",
       "language": "c",
       "method_name": "probe_multiline_expression",
       "purpose": "multiline source span",
@@ -120,7 +120,7 @@
     },
     {
       "fixture_sha256": "56912a7cd26cfddbe961cc2311ff324d8efd3f3b5bcefa9ed424fc7e434b6865",
-      "graph_sha256": "fe4791d99095b959db3fe7141aed803ec460b396a7223276ce8f867efdb75e05",
+      "graph_sha256": "b8d9a09d106cb20ebd341325323dca35ce856bb1351c01543b14d2d495a9652c",
       "language": "cpp",
       "method_name": "update",
       "purpose": "C++ method and reference",
@@ -129,7 +129,7 @@
     },
     {
       "fixture_sha256": "a60a8cfc7fb8f164384e3b7bbfc8d326cd0523ccc5cd4af7c51d8432d91831ad",
-      "graph_sha256": "2b39309e417cbc125d45e45e607ee1801d9ae967d07546d6c53f7da5ba3483d4",
+      "graph_sha256": "1f16deedfb712a0d5590049a652dedec4eec2081e42e27e9b9e9fb8b32ee1fff",
       "language": "c",
       "method_name": "probe_macro_define_use",
       "purpose": "active source macro expansion",
@@ -138,7 +138,7 @@
     },
     {
       "fixture_sha256": "95731f332f793ac387af4f06593e9cf10a7d35e5fc99e9f7a8197c7aa0178c47",
-      "graph_sha256": "e31daa11bafcdff2231d2aaca9c9586209a937a809320b3446ad31a610250fc7",
+      "graph_sha256": "b872be8486a00ee4964f51cb583576935509dbf1dc3da2e60ca4650088ccf601",
       "language": "c",
       "method_name": "probe_nested_control",
       "purpose": "nested loop and conditional ownership",
@@ -147,7 +147,7 @@
     },
     {
       "fixture_sha256": "767ce47aed643f93d8c8ecc6e202f36c1c1b32f2d46f345a9b9094ddceb8c655",
-      "graph_sha256": "db88ac3c4d0895927d0dc2caf92781504d674b8e85d928d8155fc020e18573cc",
+      "graph_sha256": "c2ca716adf039bd0ca659ed596a8e3f3acda3e5cb5bb467b7cf81cf59394e783",
       "language": "c",
       "method_name": "probe_shadowing",
       "purpose": "local shadowing and data flow",
@@ -156,7 +156,7 @@
     },
     {
       "fixture_sha256": "94fcd205eb794f0875bebae569b6917c3cc1b93ac0aec6b1b1b468a8215ff09d",
-      "graph_sha256": "bc4a44f02ae0b37ba0d48e7c2b4aab3099260a30af684d868b16bc8cd0a59569",
+      "graph_sha256": "eac137d914cbb1a8b8f114c0ed3270b009d83d7c389fe0fff1777c3a47c3044f",
       "language": "c",
       "method_name": "probe_nested_switch_loop",
       "purpose": "nested switch loop and abrupt flow",
@@ -165,7 +165,7 @@
     },
     {
       "fixture_sha256": "b250083edfd9441a57ea9187c48df2e0e4c3a54214a51efb0970ac554c185978",
-      "graph_sha256": "854b34f9f84969a6f38d44964550eb41beb7ebe13227238a2ea6c3b46c1778e9",
+      "graph_sha256": "52495370731adddc35665b68d46da7d8ced8065ca1a991d3f51c7adf5cc0ed40",
       "language": "c",
       "method_name": "probe_pointer_access",
       "purpose": "pointer member access paths",
@@ -174,7 +174,7 @@
     },
     {
       "fixture_sha256": "cc5c03774546da6262d9660a3938d580af1dab72c0b034863a2d60044e46df69",
-      "graph_sha256": "dd2099a2bce43aa3ac88e155f29bb639fe22cfa1bc72d4e6994c3e8ac88d17b1",
+      "graph_sha256": "d4e5e9af3d7dfa211218dea049bbbc7c94043dab1f10e3031690719708730cc8",
       "language": "cpp",
       "method_name": "probe_unnamed_parameter",
       "purpose": "unnamed C++ parameter",
@@ -183,7 +183,7 @@
     },
     {
       "fixture_sha256": "5e7ea204d8a96d8b3e4bd6cb89dbf568af409fa0e5097451cd775d17c10a387b",
-      "graph_sha256": "aa15007b0a2d93ee40f344957a95312b540fc69d55373819078d28582afb6938",
+      "graph_sha256": "badaa69a664dd06c5842342748bbfb0464d090020090b91fc2c052b478812d50",
       "language": "c",
       "method_name": "probe_parameter_order",
       "purpose": "parameter source order",
@@ -192,7 +192,7 @@
     },
     {
       "fixture_sha256": "ba6541ef36c63733f4252701a716d1e460e55c4cd680b3f9954d202b869c4f13",
-      "graph_sha256": "978bcd773acae875866f4b6016a78d74893246440141552a18fc81438e480521",
+      "graph_sha256": "1bd5880cf678bd1317f9913ea1035cbe8b41e8ca2d18718cd0ee7b24af189920",
       "language": "c",
       "method_name": "probe_same_line_multi_declarator",
       "purpose": "multi declarator and same line statements",
@@ -201,7 +201,7 @@
     },
     {
       "fixture_sha256": "0134f94e450a6e4f823e2bf81a0db6e95ddb42720b74f00c675605cb244e2ad5",
-      "graph_sha256": "0db607f602c616d846b611beb88ffd6311c2c98897a2d7458f6ef128130d5558",
+      "graph_sha256": "594676854fcf3cbec66f068d2da1b7ab17aebf5b823ba0f485da44bdfcf40ce1",
       "language": "c",
       "method_name": "probe_negated_dangling_else",
       "purpose": "negated outer predicate and dangling else",
@@ -210,7 +210,7 @@
     },
     {
       "fixture_sha256": "f6ab03657f6c0d0f6a7f771aa9f4a934c52b6eb98d6ee815a199e0ca783b4164",
-      "graph_sha256": "9e4b866718e964a8da478838abde3efa356d94d7b3a7cf2a2131fef6471679d0",
+      "graph_sha256": "2cbdcbd33f21994dc09a53ddc62c8af631240439b6b612b3064c2cacecdc9dfd",
       "language": "c",
       "method_name": "probe_do_while_continue",
       "purpose": "do while continue and negated predicate",
@@ -219,7 +219,7 @@
     },
     {
       "fixture_sha256": "a7359010fe586ed4e1a93257f13a115608ca1552e75dc24e7e873303cc6965d9",
-      "graph_sha256": "b02d86a267e5d171c5a5dbc1c4a1b052b8933de0886f37aec081cd7bec135ea5",
+      "graph_sha256": "ac37e78c42d810cd127d57fa6afae8184582d60fe8336fe6355c287a404b5cbd",
       "language": "c",
       "method_name": "probe_array_deref_write",
       "purpose": "array and dereference writes",
@@ -228,7 +228,7 @@
     },
     {
       "fixture_sha256": "854718ab1d761098ef730e95bf974abf4b5b629ac267f58ae641969273d729f0",
-      "graph_sha256": "671156894e76dd2cb909f649839a97a7339ea274e700043cfd99948e312d29ea",
+      "graph_sha256": "86294d83f3900401c2ae7c8b81bc7397510460ed003f966962486e7a042e8d09",
       "language": "c",
       "method_name": "probe_pure_write",
       "purpose": "pure assignment write versus read",
@@ -237,7 +237,7 @@
     },
     {
       "fixture_sha256": "2010371fb4bd4d4314cd39335b96263e921145c1f5ca691b0da0646049662d49",
-      "graph_sha256": "6ddc6404629f09d0f540a379853f61d6943863c8f7489d1b85bf8edcf81c5c56",
+      "graph_sha256": "8680e9bb40ee5b4a19b6ab9ce730983745877de5700bde97f38acd9478c6ae85",
       "language": "c",
       "method_name": "probe_compound_deref",
       "purpose": "compound dereference read and write",
@@ -246,7 +246,7 @@
     },
     {
       "fixture_sha256": "0ecea4d36ee1ece3b8464f885d3602f91a8ff86480899748f946d332f6860883",
-      "graph_sha256": "c6c2a62b5285691a586e0304b1c50d628df10b28f461658bf2ec4cfe53424c70",
+      "graph_sha256": "cdf164cc5d9b3a10fff435d7f8652a794528b02667a57e494aa019e6776d85db",
       "language": "c",
       "method_name": "probe_distinct_index_access",
       "purpose": "distinct indexed access paths",
@@ -255,7 +255,7 @@
     },
     {
       "fixture_sha256": "daa163d29a68d9031a6decce333dc653d65c2edda873f1410e21b945d761d38e",
-      "graph_sha256": "dfcfddd28e937e8b5b7910fa3841aa8822da18be13fdac7387f490928ba05e0c",
+      "graph_sha256": "3e08fccd4717216cd0536764060703b9aa6abaa4baea392d683eaa4aa1751e72",
       "language": "c",
       "method_name": "probe_pointer_shadowing",
       "purpose": "pointer shadowing with exact references",
@@ -264,7 +264,7 @@
     },
     {
       "fixture_sha256": "8600d72df89c931bb2601e500d8d47d762fc033d4f28afff89ff5e0147dac2c2",
-      "graph_sha256": "ab6af3a6340fa9cb71cd8403fd044bb8d988fbe5d06636b7629d75f6657e3807",
+      "graph_sha256": "92c9ca080e7b53cea81102b3b7895c553d61312a051db4efcfdee047e992678d",
       "language": "c",
       "method_name": "probe_pointer_alias_boundary",
       "purpose": "pointer alias boundary without points to analysis",
@@ -273,7 +273,7 @@
     },
     {
       "fixture_sha256": "50ce60d3063262c71f86fe29f0267e215eca19d2bd4715af4318f63ac5261160",
-      "graph_sha256": "1652e3ca79d9b6869fa626a52d759bb437f92e2b1c57da3dfcecb0e7c1b65cad",
+      "graph_sha256": "fb80bb4dc30af326d3fc51060adf7b3a08222008c3291a4702655b8db19cf430",
       "language": "c",
       "method_name": "probe_scope_depth",
       "purpose": "lexical compound and for declaration scope depth",
@@ -282,7 +282,7 @@
     },
     {
       "fixture_sha256": "631e3b6fb8c8c5f71aff5c1c0a3d84a7c5f811b29c3b8d99fe49d80c5196ea13",
-      "graph_sha256": "3deefbee7e0a6d3330bf6ff216419751cb5bc59659fc83e2099e92eafdd92fae",
+      "graph_sha256": "2236147629f615424c9d07344f1a986a71ef5a74c241f0785457b9180a41ffa4",
       "language": "c",
       "method_name": "probe_array_loop_index",
       "purpose": "loop index reaching definitions and distinct array access paths",
@@ -291,7 +291,7 @@
     },
     {
       "fixture_sha256": "f03524c98725ab2dbf72643913a3e1a911f18dd5faf682624604f4a870b49f7e",
-      "graph_sha256": "6ec0ca889f6d16c2d171adcd6c65e99d7058394c4cc2ac9fe03d1b2dd7fe28e2",
+      "graph_sha256": "d13ee58c28328e5e4c6cdb695c78c09b2c87634d96c29934b7a38f0e2e106229",
       "language": "c",
       "method_name": "probe_incremented_index_access",
       "purpose": "incremented array indices and syntactic memory access paths",

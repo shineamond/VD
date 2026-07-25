@@ -1,1 +1,164 @@
-{"abstraction":"statement_ir","counts":{"cdg_edges":1,"cfg_edges":4,"ddg_edges":6,"nodes":5},"edges":[{"dst":3,"label":null,"src":2,"symbols":[],"type":"CDG"},{"dst":2,"label":null,"src":1,"symbols":[],"type":"CFG"},{"dst":3,"label":"true","src":2,"symbols":[],"type":"CFG"},{"dst":4,"label":"false","src":2,"symbols":[],"type":"CFG"},{"dst":4,"label":null,"src":3,"symbols":[],"type":"CFG"},{"dst":1,"label":null,"src":0,"symbols":["node"],"type":"DDG"},{"dst":2,"label":null,"src":0,"symbols":["node"],"type":"DDG"},{"dst":3,"label":null,"src":0,"symbols":["node"],"type":"DDG"},{"dst":3,"label":null,"src":1,"symbols":["value"],"type":"DDG"},{"dst":4,"label":null,"src":1,"symbols":["value"],"type":"DDG"},{"dst":4,"label":null,"src":3,"symbols":["value"],"type":"DDG"}],"method":{"line_end":12,"line_start":6,"name":"probe_pointer_access"},"nodes":[{"code":"struct ProbeNode *node","control_type":null,"declared_name":"node","declared_type":"ProbeNode*","id":0,"kind":"parameter","line_end":6,"line_start":6,"scope_depth":0},{"code":"int value = node->value;","control_type":null,"declared_name":"value","declared_type":"int","id":1,"kind":"declaration","line_end":7,"line_start":7,"scope_depth":0},{"code":"node->next != 0","control_type":"IF","declared_name":null,"declared_type":null,"id":2,"kind":"predicate","line_end":8,"line_start":8,"scope_depth":0},{"code":"value += node->next->value;","control_type":null,"declared_name":null,"declared_type":null,"id":3,"kind":"statement","line_end":9,"line_start":9,"scope_depth":1},{"code":"return value;","control_type":null,"declared_name":null,"declared_type":null,"id":4,"kind":"return","line_end":11,"line_start":11,"scope_depth":0}],"sample_id":"p19_pointer_access","schema_version":4}
+{
+  "abstraction": "statement_ir",
+  "counts": {
+    "cdg_edges": 1,
+    "cfg_edges": 4,
+    "ddg_edges": 6,
+    "nodes": 5
+  },
+  "edges": [
+    {
+      "dst": 3,
+      "label": null,
+      "src": 2,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 1,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 3,
+      "label": "true",
+      "src": 2,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 4,
+      "label": "false",
+      "src": 2,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 3,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 1,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "node"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "node"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "node"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "value"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "value"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 3,
+      "symbols": [
+        "value"
+      ],
+      "type": "DDG"
+    }
+  ],
+  "method": {
+    "line_end": 12,
+    "line_start": 6,
+    "name": "probe_pointer_access"
+  },
+  "nodes": [
+    {
+      "code": "struct ProbeNode *node",
+      "control_type": null,
+      "declared_name": "node",
+      "declared_type": "ProbeNode*",
+      "id": 0,
+      "kind": "parameter",
+      "line_end": 6,
+      "line_start": 6,
+      "scope_depth": 0
+    },
+    {
+      "code": "int value = node->value;",
+      "control_type": null,
+      "declared_name": "value",
+      "declared_type": "int",
+      "id": 1,
+      "kind": "declaration",
+      "line_end": 7,
+      "line_start": 7,
+      "scope_depth": 0
+    },
+    {
+      "code": "node->next != 0",
+      "control_type": "IF",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 2,
+      "kind": "predicate",
+      "line_end": 8,
+      "line_start": 8,
+      "scope_depth": 0
+    },
+    {
+      "code": "value += node->next->value;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 3,
+      "kind": "statement",
+      "line_end": 9,
+      "line_start": 9,
+      "scope_depth": 1
+    },
+    {
+      "code": "return value;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 4,
+      "kind": "return",
+      "line_end": 11,
+      "line_start": 11,
+      "scope_depth": 0
+    }
+  ],
+  "sample_id": "p19_pointer_access",
+  "schema_version": 4
+}

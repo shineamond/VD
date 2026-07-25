@@ -1,1 +1,221 @@
-{"abstraction":"statement_ir","counts":{"cdg_edges":3,"cfg_edges":6,"ddg_edges":8,"nodes":6},"edges":[{"dst":3,"label":null,"src":2,"symbols":[],"type":"CDG"},{"dst":2,"label":null,"src":3,"symbols":[],"type":"CDG"},{"dst":4,"label":null,"src":3,"symbols":[],"type":"CDG"},{"dst":2,"label":null,"src":1,"symbols":[],"type":"CFG"},{"dst":3,"label":"true","src":2,"symbols":[],"type":"CFG"},{"dst":5,"label":"false","src":2,"symbols":[],"type":"CFG"},{"dst":4,"label":"false","src":3,"symbols":[],"type":"CFG"},{"dst":5,"label":"true","src":3,"symbols":[],"type":"CFG"},{"dst":2,"label":null,"src":4,"symbols":[],"type":"CFG"},{"dst":2,"label":null,"src":0,"symbols":["n"],"type":"DDG"},{"dst":2,"label":null,"src":1,"symbols":["i"],"type":"DDG"},{"dst":3,"label":null,"src":1,"symbols":["i"],"type":"DDG"},{"dst":4,"label":null,"src":1,"symbols":["i"],"type":"DDG"},{"dst":5,"label":null,"src":1,"symbols":["i"],"type":"DDG"},{"dst":2,"label":null,"src":4,"symbols":["i"],"type":"DDG"},{"dst":3,"label":null,"src":4,"symbols":["i"],"type":"DDG"},{"dst":5,"label":null,"src":4,"symbols":["i"],"type":"DDG"}],"method":{"line_end":8,"line_start":1,"name":"probe_while_break"},"nodes":[{"code":"int n","control_type":null,"declared_name":"n","declared_type":"int","id":0,"kind":"parameter","line_end":1,"line_start":1,"scope_depth":0},{"code":"int i = 0;","control_type":null,"declared_name":"i","declared_type":"int","id":1,"kind":"declaration","line_end":2,"line_start":2,"scope_depth":0},{"code":"i < n","control_type":"WHILE","declared_name":null,"declared_type":null,"id":2,"kind":"predicate","line_end":3,"line_start":3,"scope_depth":0},{"code":"i == 4","control_type":"IF","declared_name":null,"declared_type":null,"id":3,"kind":"predicate","line_end":4,"line_start":4,"scope_depth":1},{"code":"i++;","control_type":null,"declared_name":null,"declared_type":null,"id":4,"kind":"statement","line_end":5,"line_start":5,"scope_depth":1},{"code":"return i;","control_type":null,"declared_name":null,"declared_type":null,"id":5,"kind":"return","line_end":7,"line_start":7,"scope_depth":0}],"sample_id":"p07_while_break","schema_version":4}
+{
+  "abstraction": "statement_ir",
+  "counts": {
+    "cdg_edges": 3,
+    "cfg_edges": 6,
+    "ddg_edges": 8,
+    "nodes": 6
+  },
+  "edges": [
+    {
+      "dst": 3,
+      "label": null,
+      "src": 2,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 3,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 3,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 1,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 3,
+      "label": "true",
+      "src": 2,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 5,
+      "label": "false",
+      "src": 2,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 4,
+      "label": "false",
+      "src": 3,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 5,
+      "label": "true",
+      "src": 3,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 4,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "n"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "i"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "i"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "i"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "i"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 4,
+      "symbols": [
+        "i"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 4,
+      "symbols": [
+        "i"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 4,
+      "symbols": [
+        "i"
+      ],
+      "type": "DDG"
+    }
+  ],
+  "method": {
+    "line_end": 8,
+    "line_start": 1,
+    "name": "probe_while_break"
+  },
+  "nodes": [
+    {
+      "code": "int n",
+      "control_type": null,
+      "declared_name": "n",
+      "declared_type": "int",
+      "id": 0,
+      "kind": "parameter",
+      "line_end": 1,
+      "line_start": 1,
+      "scope_depth": 0
+    },
+    {
+      "code": "int i = 0;",
+      "control_type": null,
+      "declared_name": "i",
+      "declared_type": "int",
+      "id": 1,
+      "kind": "declaration",
+      "line_end": 2,
+      "line_start": 2,
+      "scope_depth": 0
+    },
+    {
+      "code": "i < n",
+      "control_type": "WHILE",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 2,
+      "kind": "predicate",
+      "line_end": 3,
+      "line_start": 3,
+      "scope_depth": 0
+    },
+    {
+      "code": "i == 4",
+      "control_type": "IF",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 3,
+      "kind": "predicate",
+      "line_end": 4,
+      "line_start": 4,
+      "scope_depth": 1
+    },
+    {
+      "code": "i++;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 4,
+      "kind": "statement",
+      "line_end": 5,
+      "line_start": 5,
+      "scope_depth": 1
+    },
+    {
+      "code": "return i;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 5,
+      "kind": "return",
+      "line_end": 7,
+      "line_start": 7,
+      "scope_depth": 0
+    }
+  ],
+  "sample_id": "p07_while_break",
+  "schema_version": 4
+}

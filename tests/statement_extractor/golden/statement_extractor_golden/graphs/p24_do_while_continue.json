@@ -1,1 +1,282 @@
-{"abstraction":"statement_ir","counts":{"cdg_edges":4,"cfg_edges":8,"ddg_edges":10,"nodes":8},"edges":[{"dst":3,"label":null,"src":2,"symbols":[],"type":"CDG"},{"dst":2,"label":null,"src":6,"symbols":[],"type":"CDG"},{"dst":4,"label":null,"src":6,"symbols":[],"type":"CDG"},{"dst":5,"label":null,"src":6,"symbols":[],"type":"CDG"},{"dst":2,"label":null,"src":1,"symbols":[],"type":"CFG"},{"dst":3,"label":"true","src":2,"symbols":[],"type":"CFG"},{"dst":4,"label":"false","src":2,"symbols":[],"type":"CFG"},{"dst":4,"label":null,"src":3,"symbols":[],"type":"CFG"},{"dst":5,"label":null,"src":4,"symbols":[],"type":"CFG"},{"dst":6,"label":null,"src":5,"symbols":[],"type":"CFG"},{"dst":2,"label":"true","src":6,"symbols":[],"type":"CFG"},{"dst":7,"label":"false","src":6,"symbols":[],"type":"CFG"},{"dst":2,"label":null,"src":0,"symbols":["x"],"type":"DDG"},{"dst":3,"label":null,"src":0,"symbols":["x"],"type":"DDG"},{"dst":4,"label":null,"src":0,"symbols":["x"],"type":"DDG"},{"dst":3,"label":null,"src":1,"symbols":["total"],"type":"DDG"},{"dst":7,"label":null,"src":1,"symbols":["total"],"type":"DDG"},{"dst":7,"label":null,"src":3,"symbols":["total"],"type":"DDG"},{"dst":2,"label":null,"src":4,"symbols":["x"],"type":"DDG"},{"dst":3,"label":null,"src":4,"symbols":["x"],"type":"DDG"},{"dst":5,"label":null,"src":4,"symbols":["x"],"type":"DDG"},{"dst":6,"label":null,"src":4,"symbols":["x"],"type":"DDG"}],"method":{"line_end":11,"line_start":1,"name":"probe_do_while_continue"},"nodes":[{"code":"int x","control_type":null,"declared_name":"x","declared_type":"int","id":0,"kind":"parameter","line_end":1,"line_start":1,"scope_depth":0},{"code":"int total = 0;","control_type":null,"declared_name":"total","declared_type":"int","id":1,"kind":"declaration","line_end":2,"line_start":2,"scope_depth":0},{"code":"!(x < 0)","control_type":"IF","declared_name":null,"declared_type":null,"id":2,"kind":"predicate","line_end":4,"line_start":4,"scope_depth":1},{"code":"total += x;","control_type":null,"declared_name":null,"declared_type":null,"id":3,"kind":"statement","line_end":5,"line_start":5,"scope_depth":1},{"code":"x--;","control_type":null,"declared_name":null,"declared_type":null,"id":4,"kind":"statement","line_end":6,"line_start":6,"scope_depth":1},{"code":"x == 2","control_type":"IF","declared_name":null,"declared_type":null,"id":5,"kind":"predicate","line_end":7,"line_start":7,"scope_depth":1},{"code":"!(x <= 0)","control_type":"DO","declared_name":null,"declared_type":null,"id":6,"kind":"predicate","line_end":9,"line_start":9,"scope_depth":0},{"code":"return total;","control_type":null,"declared_name":null,"declared_type":null,"id":7,"kind":"return","line_end":10,"line_start":10,"scope_depth":0}],"sample_id":"p24_do_while_continue","schema_version":4}
+{
+  "abstraction": "statement_ir",
+  "counts": {
+    "cdg_edges": 4,
+    "cfg_edges": 8,
+    "ddg_edges": 10,
+    "nodes": 8
+  },
+  "edges": [
+    {
+      "dst": 3,
+      "label": null,
+      "src": 2,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 6,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 6,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 6,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 1,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 3,
+      "label": "true",
+      "src": 2,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 4,
+      "label": "false",
+      "src": 2,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 3,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 4,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 6,
+      "label": null,
+      "src": 5,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 2,
+      "label": "true",
+      "src": 6,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 7,
+      "label": "false",
+      "src": 6,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "x"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "x"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "x"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "total"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 7,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "total"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 7,
+      "label": null,
+      "src": 3,
+      "symbols": [
+        "total"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 4,
+      "symbols": [
+        "x"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 4,
+      "symbols": [
+        "x"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 4,
+      "symbols": [
+        "x"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 6,
+      "label": null,
+      "src": 4,
+      "symbols": [
+        "x"
+      ],
+      "type": "DDG"
+    }
+  ],
+  "method": {
+    "line_end": 11,
+    "line_start": 1,
+    "name": "probe_do_while_continue"
+  },
+  "nodes": [
+    {
+      "code": "int x",
+      "control_type": null,
+      "declared_name": "x",
+      "declared_type": "int",
+      "id": 0,
+      "kind": "parameter",
+      "line_end": 1,
+      "line_start": 1,
+      "scope_depth": 0
+    },
+    {
+      "code": "int total = 0;",
+      "control_type": null,
+      "declared_name": "total",
+      "declared_type": "int",
+      "id": 1,
+      "kind": "declaration",
+      "line_end": 2,
+      "line_start": 2,
+      "scope_depth": 0
+    },
+    {
+      "code": "!(x < 0)",
+      "control_type": "IF",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 2,
+      "kind": "predicate",
+      "line_end": 4,
+      "line_start": 4,
+      "scope_depth": 1
+    },
+    {
+      "code": "total += x;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 3,
+      "kind": "statement",
+      "line_end": 5,
+      "line_start": 5,
+      "scope_depth": 1
+    },
+    {
+      "code": "x--;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 4,
+      "kind": "statement",
+      "line_end": 6,
+      "line_start": 6,
+      "scope_depth": 1
+    },
+    {
+      "code": "x == 2",
+      "control_type": "IF",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 5,
+      "kind": "predicate",
+      "line_end": 7,
+      "line_start": 7,
+      "scope_depth": 1
+    },
+    {
+      "code": "!(x <= 0)",
+      "control_type": "DO",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 6,
+      "kind": "predicate",
+      "line_end": 9,
+      "line_start": 9,
+      "scope_depth": 0
+    },
+    {
+      "code": "return total;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 7,
+      "kind": "return",
+      "line_end": 10,
+      "line_start": 10,
+      "scope_depth": 0
+    }
+  ],
+  "sample_id": "p24_do_while_continue",
+  "schema_version": 4
+}

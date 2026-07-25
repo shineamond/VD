@@ -1,1 +1,245 @@
-{"abstraction":"statement_ir","counts":{"cdg_edges":2,"cfg_edges":6,"ddg_edges":9,"nodes":8},"edges":[{"dst":5,"label":null,"src":4,"symbols":[],"type":"CDG"},{"dst":6,"label":null,"src":4,"symbols":[],"type":"CDG"},{"dst":3,"label":null,"src":2,"symbols":[],"type":"CFG"},{"dst":4,"label":null,"src":3,"symbols":[],"type":"CFG"},{"dst":6,"label":"true","src":4,"symbols":[],"type":"CFG"},{"dst":7,"label":"false","src":4,"symbols":[],"type":"CFG"},{"dst":4,"label":null,"src":5,"symbols":[],"type":"CFG"},{"dst":5,"label":null,"src":6,"symbols":[],"type":"CFG"},{"dst":6,"label":null,"src":0,"symbols":["arr"],"type":"DDG"},{"dst":7,"label":null,"src":0,"symbols":["arr"],"type":"DDG"},{"dst":4,"label":null,"src":1,"symbols":["len"],"type":"DDG"},{"dst":7,"label":null,"src":1,"symbols":["len"],"type":"DDG"},{"dst":4,"label":null,"src":3,"symbols":["i"],"type":"DDG"},{"dst":5,"label":null,"src":3,"symbols":["i"],"type":"DDG"},{"dst":6,"label":null,"src":3,"symbols":["i"],"type":"DDG"},{"dst":4,"label":null,"src":5,"symbols":["i"],"type":"DDG"},{"dst":6,"label":null,"src":5,"symbols":["i"],"type":"DDG"}],"method":{"line_end":7,"line_start":1,"name":"probe_array_loop_index"},"nodes":[{"code":"int arr[]","control_type":null,"declared_name":"arr","declared_type":"int[]","id":0,"kind":"parameter","line_end":1,"line_start":1,"scope_depth":0},{"code":"int len","control_type":null,"declared_name":"len","declared_type":"int","id":1,"kind":"parameter","line_end":1,"line_start":1,"scope_depth":0},{"code":"int i;","control_type":null,"declared_name":"i","declared_type":"int","id":2,"kind":"declaration","line_end":2,"line_start":2,"scope_depth":0},{"code":"i = 0;","control_type":"FOR","declared_name":null,"declared_type":null,"id":3,"kind":"for_init","line_end":3,"line_start":3,"scope_depth":0},{"code":"i < len / 2","control_type":"FOR","declared_name":null,"declared_type":null,"id":4,"kind":"predicate","line_end":3,"line_start":3,"scope_depth":0},{"code":"++i","control_type":"FOR","declared_name":null,"declared_type":null,"id":5,"kind":"for_update","line_end":3,"line_start":3,"scope_depth":0},{"code":"arr[i] = i;","control_type":null,"declared_name":null,"declared_type":null,"id":6,"kind":"statement","line_end":4,"line_start":4,"scope_depth":1},{"code":"return arr[len / 2];","control_type":null,"declared_name":null,"declared_type":null,"id":7,"kind":"return","line_end":6,"line_start":6,"scope_depth":0}],"sample_id":"p32_array_loop_index","schema_version":4}
+{
+  "abstraction": "statement_ir",
+  "counts": {
+    "cdg_edges": 2,
+    "cfg_edges": 6,
+    "ddg_edges": 9,
+    "nodes": 8
+  },
+  "edges": [
+    {
+      "dst": 5,
+      "label": null,
+      "src": 4,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 6,
+      "label": null,
+      "src": 4,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 2,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 3,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 6,
+      "label": "true",
+      "src": 4,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 7,
+      "label": "false",
+      "src": 4,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 5,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 6,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 6,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "arr"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 7,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "arr"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "len"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 7,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "len"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 3,
+      "symbols": [
+        "i"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 3,
+      "symbols": [
+        "i"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 6,
+      "label": null,
+      "src": 3,
+      "symbols": [
+        "i"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 5,
+      "symbols": [
+        "i"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 6,
+      "label": null,
+      "src": 5,
+      "symbols": [
+        "i"
+      ],
+      "type": "DDG"
+    }
+  ],
+  "method": {
+    "line_end": 7,
+    "line_start": 1,
+    "name": "probe_array_loop_index"
+  },
+  "nodes": [
+    {
+      "code": "int arr[]",
+      "control_type": null,
+      "declared_name": "arr",
+      "declared_type": "int[]",
+      "id": 0,
+      "kind": "parameter",
+      "line_end": 1,
+      "line_start": 1,
+      "scope_depth": 0
+    },
+    {
+      "code": "int len",
+      "control_type": null,
+      "declared_name": "len",
+      "declared_type": "int",
+      "id": 1,
+      "kind": "parameter",
+      "line_end": 1,
+      "line_start": 1,
+      "scope_depth": 0
+    },
+    {
+      "code": "int i;",
+      "control_type": null,
+      "declared_name": "i",
+      "declared_type": "int",
+      "id": 2,
+      "kind": "declaration",
+      "line_end": 2,
+      "line_start": 2,
+      "scope_depth": 0
+    },
+    {
+      "code": "i = 0;",
+      "control_type": "FOR",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 3,
+      "kind": "for_init",
+      "line_end": 3,
+      "line_start": 3,
+      "scope_depth": 0
+    },
+    {
+      "code": "i < len / 2",
+      "control_type": "FOR",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 4,
+      "kind": "predicate",
+      "line_end": 3,
+      "line_start": 3,
+      "scope_depth": 0
+    },
+    {
+      "code": "++i",
+      "control_type": "FOR",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 5,
+      "kind": "for_update",
+      "line_end": 3,
+      "line_start": 3,
+      "scope_depth": 0
+    },
+    {
+      "code": "arr[i] = i;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 6,
+      "kind": "statement",
+      "line_end": 4,
+      "line_start": 4,
+      "scope_depth": 1
+    },
+    {
+      "code": "return arr[len / 2];",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 7,
+      "kind": "return",
+      "line_end": 6,
+      "line_start": 6,
+      "scope_depth": 0
+    }
+  ],
+  "sample_id": "p32_array_loop_index",
+  "schema_version": 4
+}

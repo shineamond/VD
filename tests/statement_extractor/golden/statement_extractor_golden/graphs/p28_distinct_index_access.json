@@ -1,1 +1,118 @@
-{"abstraction":"statement_ir","counts":{"cdg_edges":0,"cfg_edges":1,"ddg_edges":4,"nodes":5},"edges":[{"dst":4,"label":null,"src":3,"symbols":[],"type":"CFG"},{"dst":3,"label":null,"src":0,"symbols":["array"],"type":"DDG"},{"dst":4,"label":null,"src":0,"symbols":["array"],"type":"DDG"},{"dst":3,"label":null,"src":1,"symbols":["i"],"type":"DDG"},{"dst":4,"label":null,"src":2,"symbols":["j"],"type":"DDG"}],"method":{"line_end":4,"line_start":1,"name":"probe_distinct_index_access"},"nodes":[{"code":"int *array","control_type":null,"declared_name":"array","declared_type":"int*","id":0,"kind":"parameter","line_end":1,"line_start":1,"scope_depth":0},{"code":"int i","control_type":null,"declared_name":"i","declared_type":"int","id":1,"kind":"parameter","line_end":1,"line_start":1,"scope_depth":0},{"code":"int j","control_type":null,"declared_name":"j","declared_type":"int","id":2,"kind":"parameter","line_end":1,"line_start":1,"scope_depth":0},{"code":"array[i] = 1;","control_type":null,"declared_name":null,"declared_type":null,"id":3,"kind":"statement","line_end":2,"line_start":2,"scope_depth":0},{"code":"return array[j];","control_type":null,"declared_name":null,"declared_type":null,"id":4,"kind":"return","line_end":3,"line_start":3,"scope_depth":0}],"sample_id":"p28_distinct_index_access","schema_version":4}
+{
+  "abstraction": "statement_ir",
+  "counts": {
+    "cdg_edges": 0,
+    "cfg_edges": 1,
+    "ddg_edges": 4,
+    "nodes": 5
+  },
+  "edges": [
+    {
+      "dst": 4,
+      "label": null,
+      "src": 3,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "array"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "array"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "i"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 2,
+      "symbols": [
+        "j"
+      ],
+      "type": "DDG"
+    }
+  ],
+  "method": {
+    "line_end": 4,
+    "line_start": 1,
+    "name": "probe_distinct_index_access"
+  },
+  "nodes": [
+    {
+      "code": "int *array",
+      "control_type": null,
+      "declared_name": "array",
+      "declared_type": "int*",
+      "id": 0,
+      "kind": "parameter",
+      "line_end": 1,
+      "line_start": 1,
+      "scope_depth": 0
+    },
+    {
+      "code": "int i",
+      "control_type": null,
+      "declared_name": "i",
+      "declared_type": "int",
+      "id": 1,
+      "kind": "parameter",
+      "line_end": 1,
+      "line_start": 1,
+      "scope_depth": 0
+    },
+    {
+      "code": "int j",
+      "control_type": null,
+      "declared_name": "j",
+      "declared_type": "int",
+      "id": 2,
+      "kind": "parameter",
+      "line_end": 1,
+      "line_start": 1,
+      "scope_depth": 0
+    },
+    {
+      "code": "array[i] = 1;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 3,
+      "kind": "statement",
+      "line_end": 2,
+      "line_start": 2,
+      "scope_depth": 0
+    },
+    {
+      "code": "return array[j];",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 4,
+      "kind": "return",
+      "line_end": 3,
+      "line_start": 3,
+      "scope_depth": 0
+    }
+  ],
+  "sample_id": "p28_distinct_index_access",
+  "schema_version": 4
+}

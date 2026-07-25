@@ -1161,7 +1161,7 @@ def main():
         graph = build_graph(sample_dir, args.fixtures)
         output = args.out_dir / f"{sample_dir.name}.json"
         output.write_text(
-            json.dumps(graph, sort_keys=True, separators=(",", ":")) + "\n",
+            json.dumps(graph, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
         summary.append({"sample_id": sample_dir.name, **graph["counts"]})
