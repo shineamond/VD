@@ -6,6 +6,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG JOERN_VERSION=4.0.579
 ARG JOERN_SHA256=42ef562ebf6dbd49c1dd17bc49c3657782171fb04543534d34c6599b3d19b7c1
 ARG CORRETTO_VERSION=21.0.12+8-1.amzn2023.1
+ARG PYTHON_VERSION=3.12.11-2.amzn2023.0.2
 ARG SOURCE_GIT_COMMIT=unknown
 ARG BUILD_DATE=unknown
 
@@ -25,11 +26,15 @@ RUN dnf install -y \
       grep \
       "java-21-amazon-corretto-devel-${CORRETTO_VERSION}" \
       make \
-      python3 \
+      "python3.12-${PYTHON_VERSION}" \
       sed \
       unzip \
     && dnf clean all \
     && rm -rf /var/cache/dnf
+
+RUN ln -sf /usr/bin/python3.12 /usr/local/bin/python3 \
+    && python3 --version \
+    && test "$(python3 -c 'import platform; print(platform.python_version())')" = "3.12.11"
 
 ENV JAVA_HOME=/usr/lib/jvm/java-21-amazon-corretto.x86_64
 ENV PATH="${JAVA_HOME}/bin:${PATH}"
