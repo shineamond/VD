@@ -12,21 +12,23 @@ candidate="$(cd -- "$candidate" && pwd -P)"
 
 python3 "$SCRIPT_DIR/validate.py" --canonical "$candidate" --invariants "$INVARIANTS"
 
-backup="${EXPECTED}.backup.$(date -u +%Y%m%dT%H%M%SZ)"
-if find "$EXPECTED" -type f -name '*.json' -print -quit | grep -q .; then
-  cp -a "$EXPECTED" "$backup"
+backup="${GOLDEN_SNAPSHOTS}.backup.$(date -u +%Y%m%dT%H%M%SZ)"
+if find "$GOLDEN_SNAPSHOTS" -type f -name '*.json' -print -quit | grep -q .; then
+  cp -a "$GOLDEN_SNAPSHOTS" "$backup"
   echo "Previous snapshots backed up to: $backup"
 fi
 
-rm -rf "$EXPECTED"
-mkdir -p "$EXPECTED"
+rm -rf "$GOLDEN_SNAPSHOTS"
+mkdir -p "$GOLDEN_SNAPSHOTS"
 (
   cd "$candidate"
   find . -type f -name '*.json' -print0 | sort -z | while IFS= read -r -d '' file; do
-    mkdir -p "${EXPECTED}/$(dirname -- "$file")"
-    cp "$file" "${EXPECTED}/$file"
+    mkdir -p "${GOLDEN_SNAPSHOTS}/$(dirname -- "$file")"
+    cp "$file" "${GOLDEN_SNAPSHOTS}/$file"
   done
 )
 
-echo "Snapshots promoted to: $EXPECTED"
+python3 "$SCRIPT_DIR/generate_golden_manifest.py"
+
+echo "Snapshots promoted to: $GOLDEN_SNAPSHOTS"
 echo "Review git diff before commit."

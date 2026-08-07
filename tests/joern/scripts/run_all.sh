@@ -3,6 +3,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT="$(cd -- "${SCRIPT_DIR}/../../.." && pwd -P)"
 
+python3 "${SCRIPT_DIR}/generate_golden_manifest.py" --check
 "${SCRIPT_DIR}/check_environment.sh"
 python3 -m unittest "${SCRIPT_DIR}/test_python_tools.py"
 "${SCRIPT_DIR}/run_headless_smoke.sh"
@@ -11,15 +12,13 @@ python3 -m unittest "${SCRIPT_DIR}/test_python_tools.py"
 
 python3 - "${ROOT}/artifacts/qualification_report.json" <<'PY'
 import json, sys
-from datetime import datetime, timezone
 from pathlib import Path
 out = Path(sys.argv[1])
 root = out.parent.parent
-snapshot_count = len(list((root / "tests/joern/expected").rglob("*.json")))
+snapshot_count = len(list((root / "tests/joern/golden/joern_base_golden/snapshots").rglob("*.json")))
 data = {
   "schema_version": 1,
-  "suite_name": "joern_base_golden_v1",
-  "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+  "suite_name": "joern_base_golden",
   "status": "pass",
   "checks": {
     "environment": "pass",
@@ -32,7 +31,7 @@ data = {
     "exact_snapshots": "pass" if snapshot_count else "not_initialized"
   },
   "golden_snapshot_count": snapshot_count,
-  "note": "Exact golden snapshots are enforced whenever tests/joern/expected contains JSON snapshots."
+  "note": "Exact golden snapshots are enforced whenever tests/joern/golden/joern_base_golden/snapshots contains JSON snapshots."
 }
 out.parent.mkdir(parents=True, exist_ok=True)
 out.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")

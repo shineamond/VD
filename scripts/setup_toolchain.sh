@@ -9,7 +9,7 @@ CACHE_DIR="${CACHE_DIR:-${ROOT}/.cache/toolchain}"
 INSTALL_JAVA="${INSTALL_JAVA:-1}"
 WRITE_CONFIG="${WRITE_CONFIG:-1}"
 WRITE_INSTALL_MANIFEST="${WRITE_INSTALL_MANIFEST:-1}"
-INSTALL_MANIFEST_OUT="${INSTALL_MANIFEST_OUT:-${ROOT}/manifests/toolchain_install_v1.json}"
+INSTALL_MANIFEST_OUT="${INSTALL_MANIFEST_OUT:-${ROOT}/artifacts/toolchain_install.json}"
 RUN_TESTS="${RUN_TESTS:-1}"
 JOERN_PARSE_JVM_ARGS="${JOERN_PARSE_JVM_ARGS:--J-Xmx12G}"
 JOERN_SCRIPT_JVM_ARGS="${JOERN_SCRIPT_JVM_ARGS:--J-Xmx12G}"
@@ -105,7 +105,6 @@ write_install_manifest() {
   JOERN_SHA256="$JOERN_SHA256" INSTALL_ROOT="$INSTALL_ROOT" \
   INSTALL_MANIFEST_OUT="$INSTALL_MANIFEST_OUT" python3 - <<'PY'
 import json, os, platform, subprocess
-from datetime import datetime, timezone
 from pathlib import Path
 
 def cmd(args):
@@ -123,8 +122,7 @@ def repo_relative(path: Path) -> str:
 
 data = {
     "schema_version": 1,
-    "generated_at_utc": datetime.now(timezone.utc).isoformat(),
-    "suite_name": "joern_base_golden_v1",
+    "manifest_type": "toolchain_install",
     "joern": {
         "version": os.environ["JOERN_VERSION"],
         "home": repo_relative(joern_home),

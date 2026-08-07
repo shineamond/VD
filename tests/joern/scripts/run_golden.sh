@@ -17,7 +17,7 @@ capture_toolchain "${run_dir}/toolchain.json"
 
 echo "Golden suite: PASS"
 echo "Canonical candidate: ${run_dir}/canonical"
-if ! find "$EXPECTED" -type f -name '*.json' -print -quit | grep -q .; then
+if ! find "$GOLDEN_SNAPSHOTS" -type f -name '*.json' -print -quit | grep -q .; then
   echo "NOTE: exact snapshots are not initialized. Review candidate, then run:"
   echo "  ${SCRIPT_DIR}/promote_snapshots.sh ${run_dir}/canonical"
 fi

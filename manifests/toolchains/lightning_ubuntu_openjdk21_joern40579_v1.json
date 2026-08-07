@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "manifest_type": "toolchain_environment",
+  "toolchain_id": "lightning_ubuntu_openjdk21_joern40579_v1",
+  "platform": {
+    "architecture": "x86_64",
+    "description": "Linux-6.8.0-1058-aws-x86_64-with-glibc2.39"
+  },
+  "python": {
+    "version": "3.12.11",
+    "command": "python3"
+  },
+  "java": {
+    "distribution": "Ubuntu OpenJDK",
+    "version": "21.0.11",
+    "runtime_output": "openjdk version \"21.0.11\" 2026-04-21\nOpenJDK Runtime Environment (build 21.0.11+10-1-24.04.2-Ubuntu)\nOpenJDK 64-Bit Server VM (build 21.0.11+10-1-24.04.2-Ubuntu, mixed mode, sharing)",
+    "javac_version": "21.0.11"
+  },
+  "joern": {
+    "version": "4.0.579",
+    "install_root": ".toolchain/joern",
+    "home": ".toolchain/joern/v4.0.579/joern-cli",
+    "release_asset_sha256": "42ef562ebf6dbd49c1dd17bc49c3657782171fb04543534d34c6599b3d19b7c1",
+    "binary_sha256": {
+      "joern": "0df7e8db4282ef2c6fc37998917aca694176e23192de5f0c631511d993e99736",
+      "joern-parse": "93e88d1b810383e3b1bccc1350501129a28f1ae80a44c0a34179673fd76fd4cd",
+      "c2cpg.sh": "7ae79dee9bb9dc918631f11854d71a0f3a50657e84e8740527c28bb9eae0514b"
+    },
+    "plugins_updated": false
+  }
+}

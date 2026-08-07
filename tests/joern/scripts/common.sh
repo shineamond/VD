@@ -16,7 +16,9 @@ JOERN_PARSE="${JOERN_HOME}/joern-parse"
 EXTRACT_SC="${ROOT}/pipeline/joern/extract_golden.sc"
 CASES_TSV="${ROOT}/tests/joern/cases.tsv"
 INVARIANTS="${ROOT}/tests/joern/invariants.json"
-EXPECTED="${ROOT}/tests/joern/expected"
+GOLDEN_ROOT="${ROOT}/tests/joern/golden/joern_base_golden"
+GOLDEN_SNAPSHOTS="${GOLDEN_ROOT}/snapshots"
+GOLDEN_MANIFEST="${GOLDEN_ROOT}/manifest.json"
 ARTIFACTS="${ROOT}/artifacts"
 
 JOERN_PARSE_JVM_ARGS="${JOERN_PARSE_JVM_ARGS:--J-Xmx4G}"
@@ -93,7 +95,7 @@ validate_canonical() {
   python3 "${SCRIPT_DIR}/validate.py" \
     --canonical "$canonical_out" \
     --invariants "$INVARIANTS" \
-    --expected "$EXPECTED"
+    --expected "$GOLDEN_SNAPSHOTS"
 }
 
 compare_canonical() {

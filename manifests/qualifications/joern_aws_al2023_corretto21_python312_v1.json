@@ -1,0 +1,42 @@
+{
+  "checks": {
+    "make_all": "pending",
+    "statement_determinism": "pending",
+    "statement_golden": "pending"
+  },
+  "container": {
+    "ecr_image_digest": null,
+    "image_tag": "vd-joern:qualification",
+    "local_image_id": null,
+    "source_git_commit_label": null,
+    "target_platform": "linux/amd64"
+  },
+  "decision": "pending_requalification",
+  "golden_inputs": {
+    "joern_base": {
+      "path": "tests/joern/golden/joern_base_golden/manifest.json",
+      "sha256": "b244b328af9487c0912da8dfd4105b022a53f8cd4b168fba045b84885f8f84c3"
+    },
+    "statement_extractor": {
+      "path": "tests/statement_extractor/golden/statement_extractor_golden/manifest.json",
+      "sha256": "8a7c3d9dc66010294b6f2e0b24297e0b74dfc06a54f62ad14fe7ca827c0d72a0"
+    }
+  },
+  "manifest_type": "qualification",
+  "qualification_id": "joern_aws_al2023_corretto21_python312_v1",
+  "release_policy": {
+    "ecr_digest_required_before_production": true,
+    "mutable_tags_for_production": false,
+    "production_identity": "ecr_image_digest",
+    "source_identity": "git_commit"
+  },
+  "schema_version": 1,
+  "source": {
+    "git_commit": null,
+    "git_tree": null
+  },
+  "toolchain_manifest": {
+    "path": "manifests/toolchains/aws_al2023_corretto21_python312_joern40579_v1.json",
+    "sha256": "474af47e0e5fa503718081be8856521984d889d4e98a9252367ae55bda9e47a1"
+  }
+}

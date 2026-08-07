@@ -1,0 +1,31 @@
+{
+  "artifacts": {
+    "canonicalizer": {
+      "path": "tests/joern/scripts/canonicalize.py",
+      "sha256": "fd8e1a591a5b231647dca25240bc537be8ff70f4f69f44ba7c4c315831b13fa0"
+    },
+    "cases_tsv": {
+      "path": "tests/joern/cases.tsv",
+      "sha256": "b59d9215d0b235681fe3089816f62ed03597d9401a7f8b0e27fdf1971330b91d"
+    },
+    "extract_script": {
+      "path": "pipeline/joern/extract_golden.sc",
+      "sha256": "2685c092bace0900769501938556982a9eedfac399dc4726f59c770ad6450d28"
+    },
+    "fixture_file_count": 21,
+    "fixtures_tree_sha256": "e6c5913ed1d338122bdcefc899068ab138882734c3bbe98fd2e88c8ceb2b0b82",
+    "golden_snapshot_count": 80,
+    "invariants": {
+      "path": "tests/joern/invariants.json",
+      "sha256": "797c5a9fd2d1261d036e8b6270dd8f9b4f0c5bc235016d70575d5682b93a662f"
+    },
+    "snapshots_tree_sha256": "19b2d6a71dc50c210d22b19fe7574f119dd9a126f6498022353bdcb090aedc87",
+    "validator": {
+      "path": "tests/joern/scripts/validate.py",
+      "sha256": "57dad434de794231db50a9529d61931e35a351355d32d7f2126af854e7b6c3b6"
+    }
+  },
+  "manifest_type": "golden_snapshot",
+  "schema_version": 1,
+  "suite_name": "joern_base_golden"
+}
