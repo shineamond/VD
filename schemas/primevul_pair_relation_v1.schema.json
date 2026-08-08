@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "primevul_pair_relation_v1.schema.json",
+  "title": "PrimeVul vulnerable-patched relation v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "pair_id", "dataset", "orig_split", "source_pair_ordinal",
+    "vulnerable_id", "patched_id"
+  ],
+  "properties": {
+    "pair_id": {"type": "string", "pattern": "^primevul_(train|valid|test)_pair_[0-9]{6}$"},
+    "dataset": {"const": "primevul"},
+    "orig_split": {"enum": ["train", "valid", "test"]},
+    "source_pair_ordinal": {"type": "integer", "minimum": 0},
+    "vulnerable_id": {"type": "string", "pattern": "^primevul_[0-9]+$"},
+    "patched_id": {"type": "string", "pattern": "^primevul_[0-9]+$"}
+  }
+}

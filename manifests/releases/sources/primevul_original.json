@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "descriptor_type": "raw_release_source",
+  "dataset": "primevul",
+  "release": "original",
+  "download_tool": "gdown 6.1.0",
+  "source_repository": "https://github.com/DLVulDet/PrimeVul",
+  "source_repository_main_commit_observed": "6f54687c84947b1d17486495440b37030d147289",
+  "source_google_drive_folder_id": "19iLaNDS0z99N8kB_jBRTmDLehwZBolMY",
+  "classification_files": [
+    "primevul_train.jsonl",
+    "primevul_valid.jsonl",
+    "primevul_test.jsonl"
+  ],
+  "files": {
+    "primevul_train.jsonl": "1qRO_Qdy7KXcZbJJAu5J3VZWkRVvT4Kbu",
+    "primevul_valid.jsonl": "1CMQ185Ww_bsBWGbJe4sZW0vzceWnmNE7",
+    "primevul_test.jsonl": "1fVybeCHhFfBMOHQ5rGSA-mzu9Egri38H",
+    "primevul_train_paired.jsonl": "1CYE_AZdZTIHPepOIxmPNZtMPdwB6cEt1",
+    "primevul_valid_paired.jsonl": "1UBoDzBD9tXAieRlXYjjB-2HpPf9I83mg",
+    "primevul_test_paired.jsonl": "1rNDKb65Yn1rCBURzHeBcH4jVVdQ1oD4r"
+  },
+  "notes": [
+    "PrimeVul original release, not PrimeVul-v0.1",
+    "Raw bytes are stored outside Git."
+  ]
+}
