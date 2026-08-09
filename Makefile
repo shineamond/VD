@@ -1,13 +1,17 @@
 SHELL := /usr/bin/env bash
 
 DATA_ROOT ?= ../data
-PRIMEVUL_RAW ?= $(DATA_ROOT)/raw/releases/primevul/original/PrimeVul_Data
-PRIMEVUL_PROCESSED ?= $(DATA_ROOT)/processed/primevul/original_adapter
-PRIMEVUL_RELEASE_DESCRIPTOR := manifests/releases/sources/primevul_original.json
-PRIMEVUL_RELEASE_MANIFEST := manifests/releases/primevul_original.json
+PRIMEVUL_ORIGINAL_RAW ?= $(DATA_ROOT)/raw/releases/primevul/original/PrimeVul_Data
+PRIMEVUL_ORIGINAL_RELEASE_DESCRIPTOR := manifests/releases/sources/primevul_original.json
+PRIMEVUL_ORIGINAL_RELEASE_MANIFEST := manifests/releases/primevul_original.json
+PRIMEVUL_V01_RAW ?= $(DATA_ROOT)/raw/releases/primevul/v0.1/PrimeVul_v0.1
+PRIMEVUL_V01_RELEASE_DESCRIPTOR := manifests/releases/sources/primevul_v0.1.json
+PRIMEVUL_V01_RELEASE_MANIFEST := manifests/releases/primevul_v0.1.json
+PRIMEVUL_CANONICALIZED ?= $(DATA_ROOT)/processed/primevul/canonical
 
 .PHONY: check unit smoke golden determinism probe statement-golden statement-determinism update-statement-golden \
-	primevul-release check-primevul-release primevul-adapt check-primevul-adapt primevul-ingest all clean
+	primevul-release check-primevul-release primevul-v01-release check-primevul-v01-release \
+	primevul-adapt check-primevul-adapt primevul-ingest all clean
 
 check:
 	tests/joern/scripts/check_environment.sh
@@ -37,19 +41,25 @@ update-statement-golden:
 	STATEMENT_UPDATE_GOLDEN=1 tests/statement_extractor/scripts/run_probe.sh
 
 primevul-release:
-	python3 scripts/build_release_manifest.py --descriptor "$(PRIMEVUL_RELEASE_DESCRIPTOR)" --raw-dir "$(PRIMEVUL_RAW)" --output "$(PRIMEVUL_RELEASE_MANIFEST)"
+	python3 scripts/build_release_manifest.py --descriptor "$(PRIMEVUL_ORIGINAL_RELEASE_DESCRIPTOR)" --raw-dir "$(PRIMEVUL_ORIGINAL_RAW)" --output "$(PRIMEVUL_ORIGINAL_RELEASE_MANIFEST)"
 
 check-primevul-release:
-	python3 scripts/build_release_manifest.py --descriptor "$(PRIMEVUL_RELEASE_DESCRIPTOR)" --raw-dir "$(PRIMEVUL_RAW)" --output "$(PRIMEVUL_RELEASE_MANIFEST)" --check
+	python3 scripts/build_release_manifest.py --descriptor "$(PRIMEVUL_ORIGINAL_RELEASE_DESCRIPTOR)" --raw-dir "$(PRIMEVUL_ORIGINAL_RAW)" --output "$(PRIMEVUL_ORIGINAL_RELEASE_MANIFEST)" --check
 
-primevul-adapt: primevul-release
-	python3 pipeline/adapter/primevul.py --input-dir "$(PRIMEVUL_RAW)" --release-manifest "$(PRIMEVUL_RELEASE_MANIFEST)" --output-dir "$(PRIMEVUL_PROCESSED)"
+primevul-v01-release:
+	python3 scripts/build_release_manifest.py --descriptor "$(PRIMEVUL_V01_RELEASE_DESCRIPTOR)" --raw-dir "$(PRIMEVUL_V01_RAW)" --output "$(PRIMEVUL_V01_RELEASE_MANIFEST)"
 
-check-primevul-adapt: check-primevul-release
-	python3 pipeline/adapter/primevul.py --input-dir "$(PRIMEVUL_RAW)" --release-manifest "$(PRIMEVUL_RELEASE_MANIFEST)" --output-dir "$(PRIMEVUL_PROCESSED).check"
-	cmp "$(PRIMEVUL_PROCESSED)/adapter_manifest.json" "$(PRIMEVUL_PROCESSED).check/adapter_manifest.json"
+check-primevul-v01-release:
+	python3 scripts/build_release_manifest.py --descriptor "$(PRIMEVUL_V01_RELEASE_DESCRIPTOR)" --raw-dir "$(PRIMEVUL_V01_RAW)" --output "$(PRIMEVUL_V01_RELEASE_MANIFEST)" --check
+
+primevul-adapt: primevul-release primevul-v01-release
+	python3 pipeline/adapter/primevul.py --original-dir "$(PRIMEVUL_ORIGINAL_RAW)" --v01-dir "$(PRIMEVUL_V01_RAW)" --original-release-manifest "$(PRIMEVUL_ORIGINAL_RELEASE_MANIFEST)" --v01-release-manifest "$(PRIMEVUL_V01_RELEASE_MANIFEST)" --output-dir "$(PRIMEVUL_CANONICALIZED)"
+
+check-primevul-adapt: check-primevul-release check-primevul-v01-release
+	python3 pipeline/adapter/primevul.py --original-dir "$(PRIMEVUL_ORIGINAL_RAW)" --v01-dir "$(PRIMEVUL_V01_RAW)" --original-release-manifest "$(PRIMEVUL_ORIGINAL_RELEASE_MANIFEST)" --v01-release-manifest "$(PRIMEVUL_V01_RELEASE_MANIFEST)" --output-dir "$(PRIMEVUL_CANONICALIZED).check"
+	cmp "$(PRIMEVUL_CANONICALIZED)/adapter_manifest.json" "$(PRIMEVUL_CANONICALIZED).check/adapter_manifest.json"
 	@echo "PrimeVul adapter determinism: PASS"
-	rm -rf "$(PRIMEVUL_PROCESSED).check"
+	rm -rf "$(PRIMEVUL_CANONICALIZED).check"
 
 primevul-ingest: primevul-adapt
 

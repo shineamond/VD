@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "descriptor_type": "raw_release_source",
+  "dataset": "primevul",
+  "release": "v0.1",
+  "download_tool": "gdown 6.1.0",
+  "source_repository": "https://github.com/DLVulDet/PrimeVul",
+  "source_repository_main_commit_observed": "6f54687c84947b1d17486495440b37030d147289",
+  "source_google_drive_folder_id": "1cznxGme5o6A_9tT8T47JUh3MPEpRYiKK",
+  "classification_files": [
+    "primevul_train.jsonl",
+    "primevul_valid.jsonl",
+    "primevul_test.jsonl"
+  ],
+  "excluded_upstream_paths": ["file_contents/"],
+  "files": {
+    "file_info.json": "1WIZSzVwcLI-wFbSIvxh0Yak8qjbDWyd5",
+    "primevul_test.jsonl": "1ABV5cIdtyNAzKlGxjW_BsFZOp9MFd-AH",
+    "primevul_test_paired.jsonl": "1yv-lTCbcwRmmYFzkk6PSnJNpxR9KxA0z",
+    "primevul_train.jsonl": "12b1QkCwW0SC6l9KvxSmMe4jHF7VhjwCa",
+    "primevul_train_paired.jsonl": "1yqMzbjB7Apo3E1lOmLbhQxvSkpS8r-hk",
+    "primevul_valid.jsonl": "1490USYtUtb5n3i3m3n2LaSfjTCiKhPoO",
+    "primevul_valid_paired.jsonl": "1aI7pGuMOgq3dn9w6g_QAv7cjDmWU1vKt"
+  },
+  "notes": [
+    "PrimeVul v0.1 is a metadata sidecar, not the benchmark sample universe.",
+    "Only root metadata files are pinned locally; file_contents/ is intentionally excluded."
+  ]
+}

@@ -1,0 +1,760 @@
+{
+  "classification_rows_total": 224533,
+  "dataset": "primevul",
+  "download_tool": "gdown 6.1.0",
+  "excluded_upstream_paths": [
+    "file_contents/"
+  ],
+  "files": {
+    "file_info.json": {
+      "entries": 159694,
+      "google_drive_file_id": "1WIZSzVwcLI-wFbSIvxh0Yak8qjbDWyd5",
+      "json_top_level_type": "object",
+      "sha256": "bd7ccc141a22af2d4f7f9d1884f825aea5683198f0be37297b9e9f2eea3d4fda",
+      "size_bytes": 56460581,
+      "value_fields": {
+        "end_line": {
+          "null_rows": 0,
+          "present_rows": 159694,
+          "types": [
+            "integer"
+          ]
+        },
+        "file_hash": {
+          "null_rows": 0,
+          "present_rows": 159694,
+          "types": [
+            "integer"
+          ]
+        },
+        "file_name": {
+          "null_rows": 0,
+          "present_rows": 159694,
+          "types": [
+            "string"
+          ]
+        },
+        "local_file_path": {
+          "null_rows": 0,
+          "present_rows": 159694,
+          "types": [
+            "string"
+          ]
+        },
+        "project_file_path": {
+          "null_rows": 0,
+          "present_rows": 159694,
+          "types": [
+            "string"
+          ]
+        },
+        "start_line": {
+          "null_rows": 0,
+          "present_rows": 159694,
+          "types": [
+            "integer"
+          ]
+        }
+      }
+    },
+    "primevul_test.jsonl": {
+      "fields": {
+        "commit_id": {
+          "null_rows": 0,
+          "present_rows": 24788,
+          "types": [
+            "string"
+          ]
+        },
+        "commit_message": {
+          "null_rows": 0,
+          "present_rows": 24788,
+          "types": [
+            "string"
+          ]
+        },
+        "commit_url": {
+          "null_rows": 0,
+          "present_rows": 24788,
+          "types": [
+            "string"
+          ]
+        },
+        "cve": {
+          "null_rows": 0,
+          "present_rows": 24788,
+          "types": [
+            "string"
+          ]
+        },
+        "cve_desc": {
+          "null_rows": 0,
+          "present_rows": 24788,
+          "types": [
+            "string"
+          ]
+        },
+        "cwe": {
+          "null_rows": 0,
+          "present_rows": 24788,
+          "types": [
+            "array"
+          ]
+        },
+        "file_hash": {
+          "null_rows": 5910,
+          "present_rows": 24788,
+          "types": [
+            "integer",
+            "null"
+          ]
+        },
+        "file_name": {
+          "null_rows": 0,
+          "present_rows": 24788,
+          "types": [
+            "string"
+          ]
+        },
+        "func": {
+          "null_rows": 0,
+          "present_rows": 24788,
+          "types": [
+            "string"
+          ]
+        },
+        "func_hash": {
+          "null_rows": 0,
+          "present_rows": 24788,
+          "types": [
+            "integer"
+          ]
+        },
+        "idx": {
+          "null_rows": 0,
+          "present_rows": 24788,
+          "types": [
+            "integer"
+          ]
+        },
+        "nvd_url": {
+          "null_rows": 0,
+          "present_rows": 24788,
+          "types": [
+            "string"
+          ]
+        },
+        "project": {
+          "null_rows": 0,
+          "present_rows": 24788,
+          "types": [
+            "string"
+          ]
+        },
+        "project_url": {
+          "null_rows": 0,
+          "present_rows": 24788,
+          "types": [
+            "string"
+          ]
+        },
+        "target": {
+          "null_rows": 0,
+          "present_rows": 24788,
+          "types": [
+            "integer"
+          ]
+        }
+      },
+      "google_drive_file_id": "1ABV5cIdtyNAzKlGxjW_BsFZOp9MFd-AH",
+      "rows": 24788,
+      "sha256": "c9dcab5ee897da36eccf0dbb3b510de2dab66a7dec681af29a7a28c8a53331c4",
+      "size_bytes": 66064689
+    },
+    "primevul_test_paired.jsonl": {
+      "fields": {
+        "commit_id": {
+          "null_rows": 0,
+          "present_rows": 870,
+          "types": [
+            "string"
+          ]
+        },
+        "commit_message": {
+          "null_rows": 0,
+          "present_rows": 870,
+          "types": [
+            "string"
+          ]
+        },
+        "commit_url": {
+          "null_rows": 0,
+          "present_rows": 870,
+          "types": [
+            "string"
+          ]
+        },
+        "cve": {
+          "null_rows": 0,
+          "present_rows": 870,
+          "types": [
+            "string"
+          ]
+        },
+        "cve_desc": {
+          "null_rows": 0,
+          "present_rows": 870,
+          "types": [
+            "string"
+          ]
+        },
+        "cwe": {
+          "null_rows": 0,
+          "present_rows": 870,
+          "types": [
+            "array"
+          ]
+        },
+        "file_hash": {
+          "null_rows": 167,
+          "present_rows": 870,
+          "types": [
+            "integer",
+            "null"
+          ]
+        },
+        "file_name": {
+          "null_rows": 0,
+          "present_rows": 870,
+          "types": [
+            "string"
+          ]
+        },
+        "func": {
+          "null_rows": 0,
+          "present_rows": 870,
+          "types": [
+            "string"
+          ]
+        },
+        "func_hash": {
+          "null_rows": 0,
+          "present_rows": 870,
+          "types": [
+            "integer"
+          ]
+        },
+        "idx": {
+          "null_rows": 0,
+          "present_rows": 870,
+          "types": [
+            "integer"
+          ]
+        },
+        "nvd_url": {
+          "null_rows": 0,
+          "present_rows": 870,
+          "types": [
+            "string"
+          ]
+        },
+        "project": {
+          "null_rows": 0,
+          "present_rows": 870,
+          "types": [
+            "string"
+          ]
+        },
+        "project_url": {
+          "null_rows": 0,
+          "present_rows": 870,
+          "types": [
+            "string"
+          ]
+        },
+        "target": {
+          "null_rows": 0,
+          "present_rows": 870,
+          "types": [
+            "integer"
+          ]
+        }
+      },
+      "google_drive_file_id": "1yv-lTCbcwRmmYFzkk6PSnJNpxR9KxA0z",
+      "rows": 870,
+      "sha256": "384758c25142b640f1768bb0d334c43f315c580022ae94973c66e77128fb3821",
+      "size_bytes": 6033298
+    },
+    "primevul_train.jsonl": {
+      "fields": {
+        "commit_id": {
+          "null_rows": 0,
+          "present_rows": 175797,
+          "types": [
+            "string"
+          ]
+        },
+        "commit_message": {
+          "null_rows": 0,
+          "present_rows": 175797,
+          "types": [
+            "string"
+          ]
+        },
+        "commit_url": {
+          "null_rows": 0,
+          "present_rows": 175797,
+          "types": [
+            "string"
+          ]
+        },
+        "cve": {
+          "null_rows": 0,
+          "present_rows": 175797,
+          "types": [
+            "string"
+          ]
+        },
+        "cve_desc": {
+          "null_rows": 0,
+          "present_rows": 175797,
+          "types": [
+            "string"
+          ]
+        },
+        "cwe": {
+          "null_rows": 0,
+          "present_rows": 175797,
+          "types": [
+            "array"
+          ]
+        },
+        "file_hash": {
+          "null_rows": 55260,
+          "present_rows": 175797,
+          "types": [
+            "integer",
+            "null"
+          ]
+        },
+        "file_name": {
+          "null_rows": 0,
+          "present_rows": 175797,
+          "types": [
+            "string"
+          ]
+        },
+        "func": {
+          "null_rows": 0,
+          "present_rows": 175797,
+          "types": [
+            "string"
+          ]
+        },
+        "func_hash": {
+          "null_rows": 0,
+          "present_rows": 175797,
+          "types": [
+            "integer"
+          ]
+        },
+        "idx": {
+          "null_rows": 0,
+          "present_rows": 175797,
+          "types": [
+            "integer"
+          ]
+        },
+        "nvd_url": {
+          "null_rows": 0,
+          "present_rows": 175797,
+          "types": [
+            "string"
+          ]
+        },
+        "project": {
+          "null_rows": 0,
+          "present_rows": 175797,
+          "types": [
+            "string"
+          ]
+        },
+        "project_url": {
+          "null_rows": 0,
+          "present_rows": 175797,
+          "types": [
+            "string"
+          ]
+        },
+        "target": {
+          "null_rows": 0,
+          "present_rows": 175797,
+          "types": [
+            "integer"
+          ]
+        }
+      },
+      "google_drive_file_id": "12b1QkCwW0SC6l9KvxSmMe4jHF7VhjwCa",
+      "rows": 175797,
+      "sha256": "5cadee7f3383124cc26ef6e67c8dd76c321e5461c94bef399a2f03a28767e6f5",
+      "size_bytes": 470918175
+    },
+    "primevul_train_paired.jsonl": {
+      "fields": {
+        "commit_id": {
+          "null_rows": 0,
+          "present_rows": 7578,
+          "types": [
+            "string"
+          ]
+        },
+        "commit_message": {
+          "null_rows": 0,
+          "present_rows": 7578,
+          "types": [
+            "string"
+          ]
+        },
+        "commit_url": {
+          "null_rows": 0,
+          "present_rows": 7578,
+          "types": [
+            "string"
+          ]
+        },
+        "cve": {
+          "null_rows": 0,
+          "present_rows": 7578,
+          "types": [
+            "string"
+          ]
+        },
+        "cve_desc": {
+          "null_rows": 0,
+          "present_rows": 7578,
+          "types": [
+            "string"
+          ]
+        },
+        "cwe": {
+          "null_rows": 0,
+          "present_rows": 7578,
+          "types": [
+            "array"
+          ]
+        },
+        "file_hash": {
+          "null_rows": 2705,
+          "present_rows": 7578,
+          "types": [
+            "integer",
+            "null"
+          ]
+        },
+        "file_name": {
+          "null_rows": 0,
+          "present_rows": 7578,
+          "types": [
+            "string"
+          ]
+        },
+        "func": {
+          "null_rows": 0,
+          "present_rows": 7578,
+          "types": [
+            "string"
+          ]
+        },
+        "func_hash": {
+          "null_rows": 0,
+          "present_rows": 7578,
+          "types": [
+            "integer"
+          ]
+        },
+        "idx": {
+          "null_rows": 0,
+          "present_rows": 7578,
+          "types": [
+            "integer"
+          ]
+        },
+        "nvd_url": {
+          "null_rows": 0,
+          "present_rows": 7578,
+          "types": [
+            "string"
+          ]
+        },
+        "project": {
+          "null_rows": 0,
+          "present_rows": 7578,
+          "types": [
+            "string"
+          ]
+        },
+        "project_url": {
+          "null_rows": 0,
+          "present_rows": 7578,
+          "types": [
+            "string"
+          ]
+        },
+        "target": {
+          "null_rows": 0,
+          "present_rows": 7578,
+          "types": [
+            "integer"
+          ]
+        }
+      },
+      "google_drive_file_id": "1yqMzbjB7Apo3E1lOmLbhQxvSkpS8r-hk",
+      "rows": 7578,
+      "sha256": "1b2853c09ac10b5b60d8e995cbf4461b65414dcf90e0cc5086b788caeae1aaaa",
+      "size_bytes": 52560540
+    },
+    "primevul_valid.jsonl": {
+      "fields": {
+        "commit_id": {
+          "null_rows": 0,
+          "present_rows": 23948,
+          "types": [
+            "string"
+          ]
+        },
+        "commit_message": {
+          "null_rows": 0,
+          "present_rows": 23948,
+          "types": [
+            "string"
+          ]
+        },
+        "commit_url": {
+          "null_rows": 0,
+          "present_rows": 23948,
+          "types": [
+            "string"
+          ]
+        },
+        "cve": {
+          "null_rows": 0,
+          "present_rows": 23948,
+          "types": [
+            "string"
+          ]
+        },
+        "cve_desc": {
+          "null_rows": 0,
+          "present_rows": 23948,
+          "types": [
+            "string"
+          ]
+        },
+        "cwe": {
+          "null_rows": 0,
+          "present_rows": 23948,
+          "types": [
+            "array"
+          ]
+        },
+        "file_hash": {
+          "null_rows": 4299,
+          "present_rows": 23948,
+          "types": [
+            "integer",
+            "null"
+          ]
+        },
+        "file_name": {
+          "null_rows": 0,
+          "present_rows": 23948,
+          "types": [
+            "string"
+          ]
+        },
+        "func": {
+          "null_rows": 0,
+          "present_rows": 23948,
+          "types": [
+            "string"
+          ]
+        },
+        "func_hash": {
+          "null_rows": 0,
+          "present_rows": 23948,
+          "types": [
+            "integer"
+          ]
+        },
+        "idx": {
+          "null_rows": 0,
+          "present_rows": 23948,
+          "types": [
+            "integer"
+          ]
+        },
+        "nvd_url": {
+          "null_rows": 0,
+          "present_rows": 23948,
+          "types": [
+            "string"
+          ]
+        },
+        "project": {
+          "null_rows": 0,
+          "present_rows": 23948,
+          "types": [
+            "string"
+          ]
+        },
+        "project_url": {
+          "null_rows": 0,
+          "present_rows": 23948,
+          "types": [
+            "string"
+          ]
+        },
+        "target": {
+          "null_rows": 0,
+          "present_rows": 23948,
+          "types": [
+            "integer"
+          ]
+        }
+      },
+      "google_drive_file_id": "1490USYtUtb5n3i3m3n2LaSfjTCiKhPoO",
+      "rows": 23948,
+      "sha256": "7f0b4d05b063c20d5cf57478128538b8c0c36354e8def7f2d4febe6773b9dc7c",
+      "size_bytes": 63564497
+    },
+    "primevul_valid_paired.jsonl": {
+      "fields": {
+        "commit_id": {
+          "null_rows": 0,
+          "present_rows": 960,
+          "types": [
+            "string"
+          ]
+        },
+        "commit_message": {
+          "null_rows": 0,
+          "present_rows": 960,
+          "types": [
+            "string"
+          ]
+        },
+        "commit_url": {
+          "null_rows": 0,
+          "present_rows": 960,
+          "types": [
+            "string"
+          ]
+        },
+        "cve": {
+          "null_rows": 0,
+          "present_rows": 960,
+          "types": [
+            "string"
+          ]
+        },
+        "cve_desc": {
+          "null_rows": 0,
+          "present_rows": 960,
+          "types": [
+            "string"
+          ]
+        },
+        "cwe": {
+          "null_rows": 0,
+          "present_rows": 960,
+          "types": [
+            "array"
+          ]
+        },
+        "file_hash": {
+          "null_rows": 177,
+          "present_rows": 960,
+          "types": [
+            "integer",
+            "null"
+          ]
+        },
+        "file_name": {
+          "null_rows": 0,
+          "present_rows": 960,
+          "types": [
+            "string"
+          ]
+        },
+        "func": {
+          "null_rows": 0,
+          "present_rows": 960,
+          "types": [
+            "string"
+          ]
+        },
+        "func_hash": {
+          "null_rows": 0,
+          "present_rows": 960,
+          "types": [
+            "integer"
+          ]
+        },
+        "idx": {
+          "null_rows": 0,
+          "present_rows": 960,
+          "types": [
+            "integer"
+          ]
+        },
+        "nvd_url": {
+          "null_rows": 0,
+          "present_rows": 960,
+          "types": [
+            "string"
+          ]
+        },
+        "project": {
+          "null_rows": 0,
+          "present_rows": 960,
+          "types": [
+            "string"
+          ]
+        },
+        "project_url": {
+          "null_rows": 0,
+          "present_rows": 960,
+          "types": [
+            "string"
+          ]
+        },
+        "target": {
+          "null_rows": 0,
+          "present_rows": 960,
+          "types": [
+            "integer"
+          ]
+        }
+      },
+      "google_drive_file_id": "1aI7pGuMOgq3dn9w6g_QAv7cjDmWU1vKt",
+      "rows": 960,
+      "sha256": "14516b7168e8d158e1e9fbeb163b655dd704eafd82c734e86cddc84c564b4285",
+      "size_bytes": 5655335
+    }
+  },
+  "generator": {
+    "path": "scripts/build_release_manifest.py",
+    "version": 2
+  },
+  "manifest_type": "raw_release",
+  "notes": [
+    "PrimeVul v0.1 is a metadata sidecar, not the benchmark sample universe.",
+    "Only root metadata files are pinned locally; file_contents/ is intentionally excluded."
+  ],
+  "release": "v0.1",
+  "schema_version": 2,
+  "source_descriptor_sha256": "03eb2f4b6c782b4720f56dfa8d161d617e45bbdcde36afdefa4a4baaddb244b2",
+  "source_google_drive_folder_id": "1cznxGme5o6A_9tT8T47JUh3MPEpRYiKK",
+  "source_repository": "https://github.com/DLVulDet/PrimeVul",
+  "source_repository_main_commit_observed": "6f54687c84947b1d17486495440b37030d147289"
+}

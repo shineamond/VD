@@ -12,17 +12,13 @@ spec.loader.exec_module(primevul)
 
 
 def raw(idx: int, target: int, cwe=None):
-    return {
-        "project": "p", "commit_id": "c", "target": target,
-        "func": "int f(){return 0;}\n", "cwe": cwe,
-        "idx": idx, "hash": idx + 100,
-    }
+    return {"project": "p", "commit_id": "c", "target": target, "func": "int f(){return 0;}\n", "cwe": cwe, "idx": idx, "hash": idx + 100}
 
 
 class PrimeVulAdapterTests(unittest.TestCase):
     def test_adapter_identity_is_explicit(self):
         self.assertEqual(primevul.ADAPTER_NAME, "primevul")
-        self.assertEqual(primevul.ADAPTER_VERSION, 1)
+        self.assertEqual(primevul.ADAPTER_VERSION, 2)
 
     def test_normalize_cwe(self):
         self.assertEqual(primevul.normalize_cwe(None), [])
@@ -30,15 +26,32 @@ class PrimeVulAdapterTests(unittest.TestCase):
         self.assertEqual(primevul.normalize_cwe("CWE-119"), ["CWE-119"])
         self.assertEqual(primevul.normalize_cwe(["CWE-20", "", "CWE-20"]), ["CWE-20"])
 
-    def test_sample_id_is_release_idx_based(self):
-        self.assertEqual(primevul.sample_id(raw(42, 1)), "primevul_42")
+    def test_language_from_filename_is_conservative(self):
+        self.assertEqual(primevul.language_from_filename("x.c"), "c")
+        self.assertEqual(primevul.language_from_filename("x.cpp"), "cpp")
+        self.assertIsNone(primevul.language_from_filename("x.h"))
+        self.assertIsNone(primevul.language_from_filename(None))
 
-    def test_canonical_preserves_code_and_unresolved_fields(self):
-        source = raw(7, 1, ["CWE-119"])
+    def test_canonical_meta_is_sparse(self):
+        source = raw(7, 1, None)
         item = primevul.canonicalize(source, "train")
         self.assertEqual(item["code"], source["func"])
-        self.assertIsNone(item["language"])
-        self.assertIsNone(item["func_name"])
+        self.assertEqual(item["meta"], {})
+        self.assertNotIn("language", item)
+        self.assertNotIn("func_name", item)
+
+    def test_v01_enriches_without_overriding_core(self):
+        source = raw(7, 1, ["CWE-119"])
+        v01 = {"cwe": ["CWE-787"], "cve": "CVE-2026-1"}
+        fi = {"file_name": "x.cpp", "project_file_path": "src/x.cpp", "start_line": 10, "end_line": 20}
+        item = primevul.canonicalize(source, "train", v01, fi)
         self.assertEqual(item["label"], 1)
-        self.assertEqual(item["orig_split"], "train")
-        self.assertEqual(item["meta"]["cwe"], ["CWE-119"])
+        self.assertEqual(item["commit_id"], "c")
+        self.assertEqual(item["meta"]["cwe"], ["CWE-119", "CWE-787"])
+        self.assertEqual(item["meta"]["cve"], ["CVE-2026-1"])
+        self.assertEqual(item["meta"]["language"], "cpp")
+        self.assertEqual(item["meta"]["file_path"], "src/x.cpp")
+
+
+if __name__ == "__main__":
+    unittest.main()

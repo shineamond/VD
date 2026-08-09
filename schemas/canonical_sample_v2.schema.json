@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "canonical_sample_v2.schema.json",
+  "title": "Canonical vulnerability-detection sample v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "dataset", "project", "commit_id", "code", "label", "orig_split", "meta"],
+  "properties": {
+    "id": {"type": "string", "minLength": 1},
+    "dataset": {"type": "string", "minLength": 1},
+    "project": {"type": "string"},
+    "commit_id": {"type": ["string", "null"]},
+    "code": {"type": "string"},
+    "label": {"enum": [0, 1]},
+    "orig_split": {"type": ["string", "null"]},
+    "line_labels": {"type": ["array", "null"]},
+    "meta": {"$ref": "#/$defs/meta"}
+  },
+  "$defs": {
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "language": {"enum": ["c", "cpp"]},
+        "file_path": {"type": "string", "minLength": 1},
+        "func_name": {"type": "string", "minLength": 1},
+        "cwe": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "cve": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "start_line": {"type": "integer", "minimum": 1},
+        "end_line": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}
