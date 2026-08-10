@@ -12,7 +12,6 @@
     "primevul_valid.jsonl",
     "primevul_test.jsonl"
   ],
-  "excluded_upstream_paths": ["file_contents/"],
   "files": {
     "file_info.json": "1WIZSzVwcLI-wFbSIvxh0Yak8qjbDWyd5",
     "primevul_test.jsonl": "1ABV5cIdtyNAzKlGxjW_BsFZOp9MFd-AH",
@@ -23,7 +22,11 @@
     "primevul_valid_paired.jsonl": "1aI7pGuMOgq3dn9w6g_QAv7cjDmWU1vKt"
   },
   "notes": [
-    "PrimeVul v0.1 is a metadata sidecar, not the benchmark sample universe.",
-    "Only root metadata files are pinned locally; file_contents/ is intentionally excluded."
+    "PrimeVul v0.1 is a metadata enrichment source, not the benchmark sample universe.",
+    "The seven root metadata/classification files are represented by this raw-release manifest.",
+    "file_contents/ is acquired and hashed separately by the PrimeVul v0.1 file-contents tree manifest."
+  ],
+  "separately_managed_upstream_paths": [
+    "file_contents/"
   ]
 }

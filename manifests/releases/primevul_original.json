@@ -523,7 +523,7 @@
   },
   "generator": {
     "path": "scripts/build_release_manifest.py",
-    "version": 2
+    "version": 3
   },
   "manifest_type": "raw_release",
   "notes": [
@@ -532,6 +532,7 @@
   ],
   "release": "original",
   "schema_version": 2,
+  "separately_managed_upstream_paths": [],
   "source_descriptor_sha256": "2041f972c653bd6b70fa4cdf3badd70d04b37b0594c14e52df62c8ca43fac6be",
   "source_google_drive_folder_id": "19iLaNDS0z99N8kB_jBRTmDLehwZBolMY",
   "source_repository": "https://github.com/DLVulDet/PrimeVul",

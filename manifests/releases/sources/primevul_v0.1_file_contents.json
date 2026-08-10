@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "descriptor_type": "raw_file_tree_source",
+  "dataset": "primevul",
+  "release": "v0.1",
+  "component": "file_contents",
+  "download_tool": "gdown 6.1.0 / HTTPS Google Drive file download",
+  "source_repository": "https://github.com/DLVulDet/PrimeVul",
+  "source_repository_main_commit_observed": "6f54687c84947b1d17486495440b37030d147289",
+  "source_google_drive_folder_id": "1L-k6UxsJ98lY8PB8QAskl-cVK5P5QTTi",
+  "file_info_path": "file_info.json",
+  "notes": [
+    "Google Drive tree paths are acquisition paths; file_info.local_file_path is audited separately and can differ by project folder.",
+    "Source-byte identity is frozen by per-file SHA-256 and aggregate tree SHA-256, not by local absolute paths."
+  ]
+}

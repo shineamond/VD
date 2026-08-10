@@ -140,6 +140,7 @@ def build_manifest(descriptor: dict[str, Any], raw_dir: Path) -> dict[str, Any]:
         "classification_rows_total": classification_total,
         "files": file_entries,
         "excluded_upstream_paths": descriptor.get("excluded_upstream_paths", []),
+        "separately_managed_upstream_paths": descriptor.get("separately_managed_upstream_paths", []),
         "notes": descriptor.get("notes", []),
     }
 
@@ -159,7 +160,7 @@ def main() -> None:
     descriptor = json.loads(args.descriptor.read_text(encoding="utf-8"))
     manifest = build_manifest(descriptor, args.raw_dir.resolve())
     manifest["source_descriptor_sha256"] = sha256_file(args.descriptor.resolve())
-    manifest["generator"] = {"path": "scripts/build_release_manifest.py", "version": 2}
+    manifest["generator"] = {"path": "scripts/build_release_manifest.py", "version": 3}
     payload = serialize(manifest)
 
     if args.check:

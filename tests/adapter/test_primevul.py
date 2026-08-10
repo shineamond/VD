@@ -12,7 +12,15 @@ spec.loader.exec_module(primevul)
 
 
 def raw(idx: int, target: int, cwe=None):
-    return {"project": "p", "commit_id": "c", "target": target, "func": "int f(){return 0;}\n", "cwe": cwe, "idx": idx, "hash": idx + 100}
+    return {
+        "project": "p",
+        "commit_id": "c",
+        "target": target,
+        "func": "int f(){return 0;}\n",
+        "cwe": cwe,
+        "idx": idx,
+        "hash": idx + 100,
+    }
 
 
 class PrimeVulAdapterTests(unittest.TestCase):
@@ -43,7 +51,12 @@ class PrimeVulAdapterTests(unittest.TestCase):
     def test_v01_enriches_without_overriding_core(self):
         source = raw(7, 1, ["CWE-119"])
         v01 = {"cwe": ["CWE-787"], "cve": "CVE-2026-1"}
-        fi = {"file_name": "x.cpp", "project_file_path": "src/x.cpp", "start_line": 10, "end_line": 20}
+        fi = {
+            "file_name": "x.cpp",
+            "project_file_path": "src/x.cpp",
+            "start_line": 10,
+            "end_line": 20,
+        }
         item = primevul.canonicalize(source, "train", v01, fi)
         self.assertEqual(item["label"], 1)
         self.assertEqual(item["commit_id"], "c")

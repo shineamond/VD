@@ -2,9 +2,7 @@
   "classification_rows_total": 224533,
   "dataset": "primevul",
   "download_tool": "gdown 6.1.0",
-  "excluded_upstream_paths": [
-    "file_contents/"
-  ],
+  "excluded_upstream_paths": [],
   "files": {
     "file_info.json": {
       "entries": 159694,
@@ -744,16 +742,20 @@
   },
   "generator": {
     "path": "scripts/build_release_manifest.py",
-    "version": 2
+    "version": 3
   },
   "manifest_type": "raw_release",
   "notes": [
-    "PrimeVul v0.1 is a metadata sidecar, not the benchmark sample universe.",
-    "Only root metadata files are pinned locally; file_contents/ is intentionally excluded."
+    "PrimeVul v0.1 is a metadata enrichment source, not the benchmark sample universe.",
+    "The seven root metadata/classification files are represented by this raw-release manifest.",
+    "file_contents/ is acquired and hashed separately by the PrimeVul v0.1 file-contents tree manifest."
   ],
   "release": "v0.1",
   "schema_version": 2,
-  "source_descriptor_sha256": "03eb2f4b6c782b4720f56dfa8d161d617e45bbdcde36afdefa4a4baaddb244b2",
+  "separately_managed_upstream_paths": [
+    "file_contents/"
+  ],
+  "source_descriptor_sha256": "3ce9a9362cfe1cc4bde204797bb96ca57187f86f6f7d9dbc4ae2acbc5838d7c2",
   "source_google_drive_folder_id": "1cznxGme5o6A_9tT8T47JUh3MPEpRYiKK",
   "source_repository": "https://github.com/DLVulDet/PrimeVul",
   "source_repository_main_commit_observed": "6f54687c84947b1d17486495440b37030d147289"

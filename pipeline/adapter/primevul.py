@@ -159,7 +159,8 @@ def canonicalize(original: dict[str, Any], split: str, v01: dict[str, Any] | Non
 def write_jsonl(path: Path, rows: Iterable[dict[str, Any]], schema: Path | None = None) -> tuple[int, str]:
     validator = Draft202012Validator(json.loads(schema.read_text(encoding="utf-8"))) if schema else None
     path.parent.mkdir(parents=True, exist_ok=True)
-    digest = hashlib.sha256(); count = 0
+    digest = hashlib.sha256()
+    count = 0
     tmp = path.with_name(path.name + ".tmp")
     with tmp.open("wb") as handle:
         for row in rows:
@@ -168,8 +169,11 @@ def write_jsonl(path: Path, rows: Iterable[dict[str, Any]], schema: Path | None 
                 if errors:
                     raise ValueError(f"schema validation failed for {row.get('id')}: {errors[0].message}")
             payload = (json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
-            handle.write(payload); digest.update(payload); count += 1
-        handle.flush(); os.fsync(handle.fileno())
+            handle.write(payload)
+            digest.update(payload)
+            count += 1
+        handle.flush()
+        os.fsync(handle.fileno())
     os.replace(tmp, path)
     return count, digest.hexdigest()
 
@@ -181,17 +185,27 @@ def build_classification(original_dir: Path, v01_dir: Path, output_dir: Path) ->
         raise ValueError("file_info.json must be a JSON object")
     by_idx: dict[int, dict[str, Any]] = {}
     stats: dict[str, Any] = {}
-    audit = Counter(); language = Counter(); unmatched = Counter(); original_ids: set[int] = set()
+    audit = Counter()
+    language = Counter()
+    unresolved = Counter()
+    unmatched = Counter()
+    original_ids: set[int] = set()
 
     for split in SPLITS:
-        labels: Counter[int] = Counter(); rows: list[dict[str, Any]] = []; matched = 0
+        labels: Counter[int] = Counter()
+        rows: list[dict[str, Any]] = []
+        matched = 0
         for line_number, original in enumerate(iter_jsonl(original_dir / CLASSIFICATION_FILES[split]), 1):
             validate_raw_sample(original, source=CLASSIFICATION_FILES[split], line_number=line_number)
             idx = original["idx"]
             if idx in original_ids:
                 raise ValueError(f"duplicate original classification idx across splits: {idx}")
-            original_ids.add(idx); by_idx[idx] = original; labels[original["target"]] += 1
-            item = v01_by_idx.get(idx); v01 = None; fi = None
+            original_ids.add(idx)
+            by_idx[idx] = original
+            labels[original["target"]] += 1
+            item = v01_by_idx.get(idx)
+            v01 = None
+            fi = None
             if item is not None:
                 v01_split, v01 = item
                 if v01_split != split:
@@ -216,6 +230,16 @@ def build_classification(original_dir: Path, v01_dir: Path, output_dir: Path) ->
             row = canonicalize(original, split, v01, fi)
             if "language" in row["meta"]:
                 language[row["meta"]["language"]] += 1
+            elif item is None:
+                unresolved["unmatched_v0.1"] += 1
+            elif fi is None:
+                unresolved["no_file_info"] += 1
+            else:
+                suffix = Path(str(fi.get("file_name") or fi.get("project_file_path") or "")).suffix.lower()
+                if suffix in {".h", ".hh", ".hpp", ".hxx"}:
+                    unresolved["header_extension_ambiguous"] += 1
+                else:
+                    unresolved["unsupported_or_missing_extension"] += 1
             rows.append(row)
         out = output_dir / "canonical" / CLASSIFICATION_FILES[split]
         count, sha = write_jsonl(out, rows, CANONICAL_SCHEMA)
@@ -231,6 +255,7 @@ def build_classification(original_dir: Path, v01_dir: Path, output_dir: Path) ->
         "ambiguous_matches": 0,
         "file_info_entries": len(file_info),
         "language_counts": dict(sorted(language.items())),
+        "language_unresolved_counts": dict(sorted(unresolved.items())),
     }
     return by_idx, stats, audit_summary
 
@@ -238,7 +263,8 @@ def build_classification(original_dir: Path, v01_dir: Path, output_dir: Path) ->
 def build_pairs(original_dir: Path, output_dir: Path, by_idx: dict[int, dict[str, Any]]) -> dict[str, Any]:
     stats: dict[str, Any] = {}
     for split in SPLITS:
-        filename = PAIRED_FILES[split]; raw_rows = list(iter_jsonl(original_dir / filename))
+        filename = PAIRED_FILES[split]
+        raw_rows = list(iter_jsonl(original_dir / filename))
         if len(raw_rows) % 2:
             raise ValueError(f"paired file must have an even number of rows: {filename}")
         relations: list[dict[str, Any]] = []
@@ -266,7 +292,9 @@ def main() -> None:
     parser.add_argument("--v01-release-manifest", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
-    original_dir = args.original_dir.resolve(); v01_dir = args.v01_dir.resolve(); output_dir = args.output_dir.resolve()
+    original_dir = args.original_dir.resolve()
+    v01_dir = args.v01_dir.resolve()
+    output_dir = args.output_dir.resolve()
     original_names = set(CLASSIFICATION_FILES.values()) | set(PAIRED_FILES.values())
     v01_names = original_names | {"file_info.json"}
     load_release_manifest(args.original_release_manifest.resolve(), original_dir, "original", original_names)
