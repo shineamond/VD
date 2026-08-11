@@ -13,12 +13,16 @@ PRIMEVUL_FILE_CONTENTS_INDEX ?= $(PRIMEVUL_V01_RAW)/file_contents_drive_index.js
 PRIMEVUL_FILE_CONTENTS_DESCRIPTOR := manifests/releases/sources/primevul_v0.1_file_contents.json
 PRIMEVUL_FILE_CONTENTS_MANIFEST := manifests/releases/primevul_v0.1_file_contents.json
 PRIMEVUL_SOURCE_CONTEXT ?= $(DATA_ROOT)/processed/primevul/source_context
+PRIMEVUL_MACRO_EXTRACT ?= $(DATA_ROOT)/processed/primevul/macro_extract
+PRIMEVUL_MACRO_AUDIT ?= $(DATA_ROOT)/processed/primevul/macro_audit
 
 .PHONY: check unit smoke golden determinism probe statement-golden statement-determinism update-statement-golden \
 	primevul-release check-primevul-release primevul-v01-release check-primevul-v01-release \
 	primevul-adapt check-primevul-adapt primevul-file-contents-sync primevul-file-contents-manifest \
 	check-primevul-file-contents-manifest primevul-source-context check-primevul-source-context \
-	primevul-ingest all clean
+	primevul-macro-extract check-primevul-macro-extract primevul-macro-audit \
+	check-primevul-macro-audit primevul-ingest check-primevul-ingest primevul-macro \
+	check-primevul-macro all clean
 
 check:
 	tests/joern/scripts/check_environment.sh
@@ -27,6 +31,7 @@ unit:
 	python3 -m unittest tests/joern/scripts/test_python_tools.py
 	python3 -m unittest discover -s tests/adapter -p 'test_*.py'
 	python3 -m unittest discover -s tests/source -p 'test_*.py'
+	python3 -m unittest discover -s tests/macro -p 'test_*.py'
 
 smoke:
 	tests/joern/scripts/run_headless_smoke.sh
@@ -60,10 +65,10 @@ primevul-v01-release:
 check-primevul-v01-release:
 	python3 scripts/build_release_manifest.py --descriptor "$(PRIMEVUL_V01_RELEASE_DESCRIPTOR)" --raw-dir "$(PRIMEVUL_V01_RAW)" --output "$(PRIMEVUL_V01_RELEASE_MANIFEST)" --check
 
-primevul-adapt: primevul-release primevul-v01-release
+primevul-adapt:
 	python3 pipeline/adapter/primevul.py --original-dir "$(PRIMEVUL_ORIGINAL_RAW)" --v01-dir "$(PRIMEVUL_V01_RAW)" --original-release-manifest "$(PRIMEVUL_ORIGINAL_RELEASE_MANIFEST)" --v01-release-manifest "$(PRIMEVUL_V01_RELEASE_MANIFEST)" --output-dir "$(PRIMEVUL_CANONICALIZED)"
 
-check-primevul-adapt: check-primevul-release check-primevul-v01-release
+check-primevul-adapt:
 	python3 pipeline/adapter/primevul.py --original-dir "$(PRIMEVUL_ORIGINAL_RAW)" --v01-dir "$(PRIMEVUL_V01_RAW)" --original-release-manifest "$(PRIMEVUL_ORIGINAL_RELEASE_MANIFEST)" --v01-release-manifest "$(PRIMEVUL_V01_RELEASE_MANIFEST)" --output-dir "$(PRIMEVUL_CANONICALIZED).check"
 	cmp "$(PRIMEVUL_CANONICALIZED)/adapter_manifest.json" "$(PRIMEVUL_CANONICALIZED).check/adapter_manifest.json"
 	@echo "PrimeVul adapter determinism: PASS"
@@ -78,16 +83,63 @@ primevul-file-contents-manifest:
 check-primevul-file-contents-manifest:
 	python3 scripts/build_primevul_file_contents_manifest.py --descriptor "$(PRIMEVUL_FILE_CONTENTS_DESCRIPTOR)" --drive-index "$(PRIMEVUL_FILE_CONTENTS_INDEX)" --root "$(PRIMEVUL_FILE_CONTENTS_ROOT)" --output "$(PRIMEVUL_FILE_CONTENTS_MANIFEST)" --check
 
-primevul-source-context: primevul-adapt primevul-file-contents-manifest
+primevul-source-context:
 	python3 pipeline/source/primevul_source_context.py --canonical-dir "$(PRIMEVUL_CANONICALIZED)/canonical" --v01-dir "$(PRIMEVUL_V01_RAW)" --file-root "$(PRIMEVUL_FILE_CONTENTS_ROOT)" --tree-manifest "$(PRIMEVUL_FILE_CONTENTS_MANIFEST)" --output-dir "$(PRIMEVUL_SOURCE_CONTEXT)"
 
-check-primevul-source-context: check-primevul-adapt check-primevul-file-contents-manifest
+check-primevul-source-context:
 	python3 pipeline/source/primevul_source_context.py --canonical-dir "$(PRIMEVUL_CANONICALIZED)/canonical" --v01-dir "$(PRIMEVUL_V01_RAW)" --file-root "$(PRIMEVUL_FILE_CONTENTS_ROOT)" --tree-manifest "$(PRIMEVUL_FILE_CONTENTS_MANIFEST)" --output-dir "$(PRIMEVUL_SOURCE_CONTEXT).check"
 	cmp "$(PRIMEVUL_SOURCE_CONTEXT)/source_context_manifest.json" "$(PRIMEVUL_SOURCE_CONTEXT).check/source_context_manifest.json"
 	@echo "PrimeVul source context determinism: PASS"
 	rm -rf "$(PRIMEVUL_SOURCE_CONTEXT).check"
 
-primevul-ingest: primevul-source-context
+primevul-macro-extract:
+	python3 pipeline/macro/extract_macro.py --source-units "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_source_units.jsonl" --source-context-manifest "$(PRIMEVUL_SOURCE_CONTEXT)/source_context_manifest.json" --canonical-dir "$(PRIMEVUL_CANONICALIZED)/canonical" --file-root "$(PRIMEVUL_FILE_CONTENTS_ROOT)" --output-dir "$(PRIMEVUL_MACRO_EXTRACT)"
+
+check-primevul-macro-extract:
+	python3 pipeline/macro/extract_macro.py --source-units "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_source_units.jsonl" --source-context-manifest "$(PRIMEVUL_SOURCE_CONTEXT)/source_context_manifest.json" --canonical-dir "$(PRIMEVUL_CANONICALIZED)/canonical" --file-root "$(PRIMEVUL_FILE_CONTENTS_ROOT)" --output-dir "$(PRIMEVUL_MACRO_EXTRACT).check"
+	cmp "$(PRIMEVUL_MACRO_EXTRACT)/macro_index.jsonl" "$(PRIMEVUL_MACRO_EXTRACT).check/macro_index.jsonl"
+	cmp "$(PRIMEVUL_MACRO_EXTRACT)/macro_extract_manifest.json" "$(PRIMEVUL_MACRO_EXTRACT).check/macro_extract_manifest.json"
+	@echo "PrimeVul macro extraction determinism: PASS"
+	rm -rf "$(PRIMEVUL_MACRO_EXTRACT).check"
+
+primevul-macro-audit:
+	python3 pipeline/macro/analyze_macro_corpus.py --macro-index "$(PRIMEVUL_MACRO_EXTRACT)/macro_index.jsonl" --macro-extract-manifest "$(PRIMEVUL_MACRO_EXTRACT)/macro_extract_manifest.json" --output-dir "$(PRIMEVUL_MACRO_AUDIT)"
+
+check-primevul-macro-audit:
+	python3 pipeline/macro/analyze_macro_corpus.py --macro-index "$(PRIMEVUL_MACRO_EXTRACT)/macro_index.jsonl" --macro-extract-manifest "$(PRIMEVUL_MACRO_EXTRACT)/macro_extract_manifest.json" --output-dir "$(PRIMEVUL_MACRO_AUDIT).check"
+	cmp "$(PRIMEVUL_MACRO_AUDIT)/summary.json" "$(PRIMEVUL_MACRO_AUDIT).check/summary.json"
+	cmp "$(PRIMEVUL_MACRO_AUDIT)/symbols.jsonl" "$(PRIMEVUL_MACRO_AUDIT).check/symbols.jsonl"
+	cmp "$(PRIMEVUL_MACRO_AUDIT)/conditions.jsonl" "$(PRIMEVUL_MACRO_AUDIT).check/conditions.jsonl"
+	cmp "$(PRIMEVUL_MACRO_AUDIT)/conflicts.jsonl" "$(PRIMEVUL_MACRO_AUDIT).check/conflicts.jsonl"
+	cmp "$(PRIMEVUL_MACRO_AUDIT)/unresolved.jsonl" "$(PRIMEVUL_MACRO_AUDIT).check/unresolved.jsonl"
+	@echo "PrimeVul macro corpus audit determinism: PASS"
+	rm -rf "$(PRIMEVUL_MACRO_AUDIT).check"
+
+# Workflow targets intentionally call standalone stages in order.
+# Individual stage targets above never rebuild their upstream inputs.
+primevul-ingest:
+	$(MAKE) primevul-release
+	$(MAKE) primevul-v01-release
+	$(MAKE) primevul-adapt
+	$(MAKE) primevul-file-contents-manifest
+	$(MAKE) primevul-source-context
+
+check-primevul-ingest:
+	$(MAKE) check-primevul-release
+	$(MAKE) check-primevul-v01-release
+	$(MAKE) check-primevul-adapt
+	$(MAKE) check-primevul-file-contents-manifest
+	$(MAKE) check-primevul-source-context
+
+primevul-macro:
+	$(MAKE) primevul-ingest
+	$(MAKE) primevul-macro-extract
+	$(MAKE) primevul-macro-audit
+
+check-primevul-macro:
+	$(MAKE) check-primevul-ingest
+	$(MAKE) check-primevul-macro-extract
+	$(MAKE) check-primevul-macro-audit
 
 all:
 	tests/joern/scripts/run_all.sh
