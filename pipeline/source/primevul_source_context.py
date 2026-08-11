@@ -12,6 +12,7 @@ from typing import Any, Iterable
 SPLITS = ("train", "valid", "test")
 CLASSIFICATION_FILES = {split: f"primevul_{split}.jsonl" for split in SPLITS}
 ACCEPTED_SLICE_MATCHES = {"exact", "newline_normalized", "outer_whitespace"}
+SOURCE_UNIT_HASH_PREFIX_LENGTH = 16
 
 
 def iter_jsonl(path: Path) -> Iterable[dict[str, Any]]:
@@ -284,9 +285,7 @@ def build(
     ) -> None:
         code_bytes = canonical_row["code"].encode("utf-8")
         source_sha256 = hashlib.sha256(code_bytes).hexdigest()
-        source_unit_id = "pvsnippet_" + stable_id(
-            {"id": canonical_row["id"], "source_sha256": source_sha256}
-        )
+        source_unit_id = f"snippet_{canonical_row['id']}"
         source_units.setdefault(
             source_unit_id,
             {
@@ -294,7 +293,6 @@ def build(
                 "dataset": "primevul",
                 "project": canonical_row["project"],
                 "source_mode": "canonical_snippet",
-                "canonical_sample_id": canonical_row["id"],
                 "source_locator": {
                     "kind": "canonical_sample_code",
                     "sample_id": canonical_row["id"],
@@ -385,10 +383,27 @@ def build(
             slice_counts[match] += 1
             source_identity = {
                 "project": canonical_row["project"],
-                "project_file_path": info.get("project_file_path"),
                 "source_sha256": source_sha256,
             }
-            source_unit_id = "pvfile_" + stable_id(source_identity)
+            source_identity_sha256 = stable_id(source_identity)
+            source_unit_id = (
+                "file_primevul_"
+                + source_identity_sha256[:SOURCE_UNIT_HASH_PREFIX_LENGTH]
+            )
+            existing_unit = source_units.get(source_unit_id)
+            if existing_unit is not None and (
+                existing_unit["project"] != canonical_row["project"]
+                or existing_unit["source_sha256"] != source_sha256
+            ):
+                raise ValueError(
+                    f"source_unit_id prefix collision for {source_unit_id}; "
+                    "increase SOURCE_UNIT_HASH_PREFIX_LENGTH"
+                )
+            if existing_unit is not None and existing_unit["drive_path"] != drive_path:
+                raise ValueError(
+                    f"full-file identity (project, source_sha256) maps to multiple files: "
+                    f"{source_unit_id}"
+                )
 
             if usable:
                 source_units.setdefault(
@@ -398,7 +413,6 @@ def build(
                         "dataset": "primevul",
                         "project": canonical_row["project"],
                         "source_mode": "full_file",
-                        "project_file_path": info.get("project_file_path"),
                         "file_name": info.get("file_name"),
                         "declared_local_file_path": declared_path,
                         "drive_path": drive_path,
@@ -459,12 +473,12 @@ def build(
     )
 
     manifest = {
-        "schema_version": 2,
+        "schema_version": 3,
         "manifest_type": "source_context",
         "dataset": "primevul",
         "generator": {
             "path": "pipeline/source/primevul_source_context.py",
-            "version": 2,
+            "version": 3,
         },
         "policy": {
             "name": "primevul_source_context",
@@ -476,6 +490,13 @@ def build(
                 "rstrip_unique_in_file",
             ],
             "canonical_code_is_never_overwritten": True,
+            "source_unit_id_contract": {
+                "canonical_snippet": "snippet_<sample_id>",
+                "full_file": "file_primevul_<first_16_hex_of_identity_sha256>",
+                "full_file_identity": ["project", "source_sha256"],
+                "hash_prefix_length": SOURCE_UNIT_HASH_PREFIX_LENGTH,
+                "collision_policy": "fail_closed",
+            },
         },
         "inputs": {
             "tree_manifest_sha256": sha256_file(tree_manifest_path),

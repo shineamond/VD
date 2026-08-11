@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import Any, Iterable
 
 AUDIT_NAME = "macro_corpus_audit"
-AUDIT_VERSION = 2
-SCHEMA_VERSION = 2
+AUDIT_VERSION = 3
+SCHEMA_VERSION = 3
 
 
 def sha256_file(path: Path) -> str:
@@ -241,7 +241,7 @@ def analyze(index_rows: list[dict[str, Any]]) -> tuple[
             by_project[project]["units_with_define_and_undef_same_symbol"] += 1
 
     symbol_rows: list[dict[str, Any]] = []
-    conflict_rows: list[dict[str, Any]] = []
+    heterogeneous_rows: list[dict[str, Any]] = []
     for name in sorted(symbol_support):
         state = symbol_support[name]
         define_values = dict(sorted(state["define_values"].items()))
@@ -255,7 +255,7 @@ def analyze(index_rows: list[dict[str, Any]]) -> tuple[
             )[0]
             dominant_ratio = dominant_count / total_define_operations
         has_value_conflict = len(define_values) > 1
-        has_define_undef_conflict = bool(state["define_units"] and state["undef_units"])
+        has_define_undef_activity = bool(state["define_units"] and state["undef_units"])
         replacement_conflict_rate = None
         if total_define_operations:
             dominant_count = state["define_values"][dominant_value]
@@ -266,7 +266,7 @@ def analyze(index_rows: list[dict[str, Any]]) -> tuple[
             define_undef_overlap_rate = len(
                 state["define_units"] & state["undef_units"]
             ) / len(define_undef_union)
-        conflict = has_value_conflict or has_define_undef_conflict
+        heterogeneous = has_value_conflict or has_define_undef_activity
         symbol_row = {
             "symbol": name,
             "source_unit_support": len(state["all_units"]),
@@ -287,11 +287,11 @@ def analyze(index_rows: list[dict[str, Any]]) -> tuple[
             "replacement_conflict_rate": replacement_conflict_rate,
             "define_undef_overlap_rate": define_undef_overlap_rate,
             "has_value_conflict": has_value_conflict,
-            "has_define_undef_conflict": has_define_undef_conflict,
+            "has_define_undef_activity": has_define_undef_activity,
         }
         symbol_rows.append(symbol_row)
-        if conflict:
-            conflict_rows.append(symbol_row)
+        if heterogeneous:
+            heterogeneous_rows.append(symbol_row)
 
     total_units = len(index_rows)
     project_rows = [
@@ -338,7 +338,7 @@ def analyze(index_rows: list[dict[str, Any]]) -> tuple[
             "units_with_undefs": units_with_undefs,
             "macro_facts": dict(sorted(macro_fact_totals.items())),
             "unique_symbols": len(symbol_rows),
-            "conflicting_symbols": len(conflict_rows),
+            "heterogeneous_symbols": len(heterogeneous_rows),
             "conditions": len(condition_rows),
             "unresolved_records": len(unresolved_rows),
             "condition_class": dict(sorted(condition_class_counts.items())),
@@ -351,19 +351,19 @@ def analyze(index_rows: list[dict[str, Any]]) -> tuple[
         },
         "projects": project_rows,
     }
-    return summary, symbol_rows, condition_rows, conflict_rows, unresolved_rows
+    return summary, symbol_rows, condition_rows, heterogeneous_rows, unresolved_rows
 
 
 def build(macro_index_path: Path, macro_extract_manifest_path: Path, output_dir: Path) -> dict[str, Any]:
     index_rows = list(iter_jsonl(macro_index_path))
-    summary, symbols, conditions, conflicts, unresolved = analyze(index_rows)
+    summary, symbols, conditions, heterogeneous_symbols, unresolved = analyze(index_rows)
     output_dir.mkdir(parents=True, exist_ok=True)
 
     artifacts: dict[str, dict[str, Any]] = {}
     for filename, rows in (
         ("symbols.jsonl", symbols),
         ("conditions.jsonl", conditions),
-        ("conflicts.jsonl", conflicts),
+        ("heterogeneous_symbols.jsonl", heterogeneous_symbols),
         ("unresolved.jsonl", unresolved),
     ):
         row_count, sha256 = write_jsonl(output_dir / filename, rows)

@@ -78,17 +78,17 @@ def index_row(
 
 
 class MacroCorpusAuditTests(unittest.TestCase):
-    def test_audit_reports_symbol_conflict_and_partition_counts(self) -> None:
+    def test_audit_reports_symbol_heterogeneity_and_partition_counts(self) -> None:
         rows = [
             index_row("unit_1", "1"),
             index_row("unit_2", "2", source_mode="canonical_snippet", add_undef=True),
         ]
-        summary, symbols, conditions, conflicts, unresolved = analyze_macro_corpus.analyze(rows)
+        summary, symbols, conditions, heterogeneous, unresolved = analyze_macro_corpus.analyze(rows)
 
         self.assertEqual(summary["counts"]["source_units"], 2)
         self.assertEqual(summary["counts"]["units_with_gates"], 2)
         self.assertEqual(summary["counts"]["conditions"], 2)
-        self.assertEqual(summary["counts"]["conflicting_symbols"], 1)
+        self.assertEqual(summary["counts"]["heterogeneous_symbols"], 1)
         self.assertEqual(summary["counts"]["by_source_mode"], {"canonical_snippet": 1, "full_file": 1})
         self.assertEqual(len(conditions), 2)
         self.assertEqual(conditions[0]["defined_symbols"], [])
@@ -99,8 +99,8 @@ class MacroCorpusAuditTests(unittest.TestCase):
         self.assertEqual(feature["symbol"], "FEATURE")
         self.assertEqual(feature["define_values"], {"1": 1, "2": 1})
         self.assertTrue(feature["has_value_conflict"])
-        self.assertTrue(feature["has_define_undef_conflict"])
-        self.assertEqual(conflicts, [feature])
+        self.assertTrue(feature["has_define_undef_activity"])
+        self.assertEqual(heterogeneous, [feature])
 
     def test_structure_errors_are_written_to_unresolved(self) -> None:
         row = index_row("unit_1", "1")

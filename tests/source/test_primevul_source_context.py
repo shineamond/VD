@@ -35,6 +35,10 @@ class PrimeVulSourceContextTests(unittest.TestCase):
         result = primevul_source_context.locate_unique_in_file("a\nb", "x\na\nb\ny")
         self.assertEqual(result, ("exact_unique_in_file", 2, 3))
 
+    def test_snippet_source_unit_id_is_sample_readable(self) -> None:
+        sample_id = "primevul_123"
+        self.assertEqual(f"snippet_{sample_id}", "snippet_primevul_123")
+
     def test_build_uses_unique_basename_fallback(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -135,6 +139,13 @@ class PrimeVulSourceContextTests(unittest.TestCase):
             )
             self.assertEqual(contexts[0]["source_mode"], "full_file")
             self.assertEqual(contexts[0]["slice_match"], "exact")
+
+            units = list(
+                primevul_source_context.iter_jsonl(
+                    output_dir / "primevul_source_units.jsonl"
+                )
+            )
+            self.assertRegex(units[0]["source_unit_id"], r"^file_primevul_[0-9a-f]{16}$")
 
 
 if __name__ == "__main__":

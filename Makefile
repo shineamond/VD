@@ -110,7 +110,7 @@ check-primevul-macro-audit:
 	cmp "$(PRIMEVUL_MACRO_AUDIT)/summary.json" "$(PRIMEVUL_MACRO_AUDIT).check/summary.json"
 	cmp "$(PRIMEVUL_MACRO_AUDIT)/symbols.jsonl" "$(PRIMEVUL_MACRO_AUDIT).check/symbols.jsonl"
 	cmp "$(PRIMEVUL_MACRO_AUDIT)/conditions.jsonl" "$(PRIMEVUL_MACRO_AUDIT).check/conditions.jsonl"
-	cmp "$(PRIMEVUL_MACRO_AUDIT)/conflicts.jsonl" "$(PRIMEVUL_MACRO_AUDIT).check/conflicts.jsonl"
+	cmp "$(PRIMEVUL_MACRO_AUDIT)/heterogeneous_symbols.jsonl" "$(PRIMEVUL_MACRO_AUDIT).check/heterogeneous_symbols.jsonl"
 	cmp "$(PRIMEVUL_MACRO_AUDIT)/unresolved.jsonl" "$(PRIMEVUL_MACRO_AUDIT).check/unresolved.jsonl"
 	@echo "PrimeVul macro corpus audit determinism: PASS"
 	rm -rf "$(PRIMEVUL_MACRO_AUDIT).check"
