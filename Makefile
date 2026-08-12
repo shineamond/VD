@@ -109,6 +109,7 @@ check-primevul-macro-audit:
 	python3 pipeline/macro/analyze_macro_corpus.py --macro-index "$(PRIMEVUL_MACRO_EXTRACT)/macro_index.jsonl" --macro-extract-manifest "$(PRIMEVUL_MACRO_EXTRACT)/macro_extract_manifest.json" --output-dir "$(PRIMEVUL_MACRO_AUDIT).check"
 	cmp "$(PRIMEVUL_MACRO_AUDIT)/summary.json" "$(PRIMEVUL_MACRO_AUDIT).check/summary.json"
 	cmp "$(PRIMEVUL_MACRO_AUDIT)/symbols.jsonl" "$(PRIMEVUL_MACRO_AUDIT).check/symbols.jsonl"
+	cmp "$(PRIMEVUL_MACRO_AUDIT)/symbol_projects.jsonl" "$(PRIMEVUL_MACRO_AUDIT).check/symbol_projects.jsonl"
 	cmp "$(PRIMEVUL_MACRO_AUDIT)/conditions.jsonl" "$(PRIMEVUL_MACRO_AUDIT).check/conditions.jsonl"
 	cmp "$(PRIMEVUL_MACRO_AUDIT)/heterogeneous_symbols.jsonl" "$(PRIMEVUL_MACRO_AUDIT).check/heterogeneous_symbols.jsonl"
 	cmp "$(PRIMEVUL_MACRO_AUDIT)/unresolved.jsonl" "$(PRIMEVUL_MACRO_AUDIT).check/unresolved.jsonl"

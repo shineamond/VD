@@ -43,6 +43,7 @@ def index_row(
     *,
     source_mode: str = "full_file",
     add_undef: bool = False,
+    project: str = "demo",
 ) -> dict:
     operations = [
         {
@@ -63,7 +64,7 @@ def index_row(
         )
     return {
         "source_unit_id": source_unit_id,
-        "project": "demo",
+        "project": project,
         "source_mode": source_mode,
         "structure_status": "valid",
         "structure_errors": [],
@@ -92,12 +93,16 @@ class MacroCorpusAuditTests(unittest.TestCase):
             index_row("unit_1", "1"),
             index_row("unit_2", "2", source_mode="canonical_snippet", add_undef=True),
         ]
-        summary, symbols, conditions, heterogeneous, unresolved = analyze_macro_corpus.analyze(rows)
+        (
+            summary, symbols, symbol_projects, conditions, heterogeneous, unresolved
+        ) = analyze_macro_corpus.analyze(rows)
 
         self.assertEqual(summary["counts"]["source_units"], 2)
         self.assertEqual(summary["counts"]["units_with_gates"], 2)
         self.assertEqual(summary["counts"]["conditions"], 2)
         self.assertEqual(summary["counts"]["heterogeneous_symbols"], 1)
+        self.assertEqual(summary["counts"]["symbol_project_pairs"], 1)
+        self.assertEqual(summary["counts"]["heterogeneous_symbol_project_pairs"], 1)
         self.assertEqual(summary["counts"]["by_source_mode"], {"canonical_snippet": 1, "full_file": 1})
         self.assertEqual(len(conditions), 2)
         self.assertEqual(conditions[0]["defined_symbols"], [])
@@ -111,13 +116,35 @@ class MacroCorpusAuditTests(unittest.TestCase):
         self.assertEqual(feature["define_values"], {"1": 1, "2": 1})
         self.assertTrue(feature["has_value_conflict"])
         self.assertTrue(feature["has_define_undef_activity"])
+        self.assertEqual(feature["heterogeneous_project_count"], 1)
+        self.assertFalse(feature["all_projects_homogeneous"])
+        self.assertTrue(symbol_projects[0]["is_heterogeneous"])
+        self.assertEqual(heterogeneous, [feature])
+
+    def test_cross_project_value_heterogeneity_can_be_project_homogeneous(self) -> None:
+        rows = [
+            index_row("unit_1", "1", project="alpha"),
+            index_row("unit_2", "2", project="beta"),
+        ]
+        (
+            summary, symbols, symbol_projects, _, heterogeneous, _
+        ) = analyze_macro_corpus.analyze(rows)
+        feature = symbols[0]
+        self.assertTrue(feature["has_value_conflict"])
+        self.assertTrue(feature["all_projects_homogeneous"])
+        self.assertTrue(feature["cross_project_only_value_heterogeneity"])
+        self.assertEqual(feature["heterogeneous_project_count"], 0)
+        self.assertEqual(summary["counts"]["globally_heterogeneous_but_all_projects_homogeneous"], 1)
+        self.assertEqual(summary["counts"]["cross_project_only_value_heterogeneous_symbols"], 1)
+        self.assertEqual(len(symbol_projects), 2)
+        self.assertTrue(all(not row["is_heterogeneous"] for row in symbol_projects))
         self.assertEqual(heterogeneous, [feature])
 
     def test_structure_errors_are_written_to_unresolved(self) -> None:
         row = index_row("unit_1", "1")
         row["structure_status"] = "malformed"
         row["structure_errors"] = [{"line": 1, "kind": "unclosed_gate"}]
-        summary, _, _, _, unresolved = analyze_macro_corpus.analyze([row])
+        summary, _, _, _, _, unresolved = analyze_macro_corpus.analyze([row])
         self.assertEqual(summary["counts"]["structure_status"], {"malformed": 1})
         self.assertEqual(unresolved[0]["kind"], "preprocessor_structure_error")
 

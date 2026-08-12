@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import Any, Iterable
 
 AUDIT_NAME = "macro_corpus_audit"
-AUDIT_VERSION = 4
-SCHEMA_VERSION = 4
+AUDIT_VERSION = 5
+SCHEMA_VERSION = 5
 
 
 def sha256_file(path: Path) -> str:
@@ -98,8 +98,55 @@ def new_symbol_state() -> dict[str, Any]:
     }
 
 
+def symbol_state_metrics(state: dict[str, Any]) -> dict[str, Any]:
+    define_values = dict(sorted(state["define_values"].items()))
+    total_define_operations = state["define_operations"]
+    dominant_value = None
+    dominant_ratio = None
+    dominant_count = 0
+    if total_define_operations:
+        dominant_value, dominant_count = sorted(
+            state["define_values"].items(),
+            key=lambda item: (-item[1], item[0]),
+        )[0]
+        dominant_ratio = dominant_count / total_define_operations
+    has_value_conflict = len(define_values) > 1
+    has_define_undef_activity = bool(state["define_units"] and state["undef_units"])
+    replacement_conflict_rate = None
+    if total_define_operations:
+        replacement_conflict_rate = 1 - (dominant_count / total_define_operations)
+    define_undef_union = state["define_units"] | state["undef_units"]
+    define_undef_overlap_rate = None
+    if define_undef_union:
+        define_undef_overlap_rate = len(
+            state["define_units"] & state["undef_units"]
+        ) / len(define_undef_union)
+    return {
+        "source_unit_support": len(state["all_units"]),
+        "condition_source_unit_support": len(state["condition_units"]),
+        "define_source_unit_support": len(state["define_units"]),
+        "undef_source_unit_support": len(state["undef_units"]),
+        "source_unit_support_by_mode": {
+            mode: len(unit_ids)
+            for mode, unit_ids in sorted(state["source_mode_units"].items())
+        },
+        "define_operations": total_define_operations,
+        "undef_operations": state["undef_operations"],
+        "function_like_define_operations": state["function_like_defines"],
+        "define_values": define_values,
+        "dominant_define_value": dominant_value,
+        "dominant_define_value_ratio": dominant_ratio,
+        "replacement_conflict_rate": replacement_conflict_rate,
+        "define_undef_overlap_rate": define_undef_overlap_rate,
+        "has_value_conflict": has_value_conflict,
+        "has_define_undef_activity": has_define_undef_activity,
+        "is_heterogeneous": has_value_conflict or has_define_undef_activity,
+    }
+
+
 def analyze(index_rows: list[dict[str, Any]]) -> tuple[
     dict[str, Any],
+    list[dict[str, Any]],
     list[dict[str, Any]],
     list[dict[str, Any]],
     list[dict[str, Any]],
@@ -128,6 +175,7 @@ def analyze(index_rows: list[dict[str, Any]]) -> tuple[
     units_with_undefs = 0
 
     symbol_support: dict[str, dict[str, Any]] = {}
+    symbol_project_support: dict[tuple[str, str], dict[str, Any]] = {}
     condition_rows: list[dict[str, Any]] = []
     unresolved_rows: list[dict[str, Any]] = []
 
@@ -177,18 +225,24 @@ def analyze(index_rows: list[dict[str, Any]]) -> tuple[
         for operation in row["macro_operations"]:
             name = operation["name"]
             state = symbol_support.setdefault(name, new_symbol_state())
-            state["all_units"].add(source_unit_id)
-            state["projects"].add(project)
-            state["source_mode_units"][source_mode].add(source_unit_id)
+            project_state = symbol_project_support.setdefault((name, project), new_symbol_state())
+            for current_state in (state, project_state):
+                current_state["all_units"].add(source_unit_id)
+                current_state["projects"].add(project)
+                current_state["source_mode_units"][source_mode].add(source_unit_id)
+                if operation["kind"] == "define":
+                    current_state["define_units"].add(source_unit_id)
+                    current_state["define_operations"] += 1
+                    current_state["define_values"][
+                        normalized_replacement(operation["value_raw"])
+                    ] += 1
+                    current_state["function_like_defines"] += int(operation["function_like"])
+                else:
+                    current_state["undef_units"].add(source_unit_id)
+                    current_state["undef_operations"] += 1
             if operation["kind"] == "define":
-                state["define_units"].add(source_unit_id)
-                state["define_operations"] += 1
-                state["define_values"][normalized_replacement(operation["value_raw"])] += 1
-                state["function_like_defines"] += int(operation["function_like"])
                 unit_defined_symbols.add(name)
             else:
-                state["undef_units"].add(source_unit_id)
-                state["undef_operations"] += 1
                 unit_undefined_symbols.add(name)
 
         for gate in row["gates"]:
@@ -237,65 +291,56 @@ def analyze(index_rows: list[dict[str, Any]]) -> tuple[
                     )
                 for name in symbols:
                     state = symbol_support.setdefault(name, new_symbol_state())
-                    state["condition_units"].add(source_unit_id)
-                    state["all_units"].add(source_unit_id)
-                    state["projects"].add(project)
-                    state["source_mode_units"][source_mode].add(source_unit_id)
+                    project_state = symbol_project_support.setdefault((name, project), new_symbol_state())
+                    for current_state in (state, project_state):
+                        current_state["condition_units"].add(source_unit_id)
+                        current_state["all_units"].add(source_unit_id)
+                        current_state["projects"].add(project)
+                        current_state["source_mode_units"][source_mode].add(source_unit_id)
 
         for name in unit_defined_symbols & unit_undefined_symbols:
             by_project[project]["units_with_define_and_undef_same_symbol"] += 1
+
+    symbol_project_rows: list[dict[str, Any]] = []
+    project_rows_by_symbol: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for name, project in sorted(symbol_project_support):
+        metrics = symbol_state_metrics(symbol_project_support[(name, project)])
+        project_row = {"symbol": name, "project": project, **metrics}
+        symbol_project_rows.append(project_row)
+        project_rows_by_symbol[name].append(project_row)
 
     symbol_rows: list[dict[str, Any]] = []
     heterogeneous_rows: list[dict[str, Any]] = []
     for name in sorted(symbol_support):
         state = symbol_support[name]
-        define_values = dict(sorted(state["define_values"].items()))
-        total_define_operations = state["define_operations"]
-        dominant_value = None
-        dominant_ratio = None
-        if total_define_operations:
-            dominant_value, dominant_count = sorted(
-                state["define_values"].items(),
-                key=lambda item: (-item[1], item[0]),
-            )[0]
-            dominant_ratio = dominant_count / total_define_operations
-        has_value_conflict = len(define_values) > 1
-        has_define_undef_activity = bool(state["define_units"] and state["undef_units"])
-        replacement_conflict_rate = None
-        if total_define_operations:
-            dominant_count = state["define_values"][dominant_value]
-            replacement_conflict_rate = 1 - (dominant_count / total_define_operations)
-        define_undef_union = state["define_units"] | state["undef_units"]
-        define_undef_overlap_rate = None
-        if define_undef_union:
-            define_undef_overlap_rate = len(
-                state["define_units"] & state["undef_units"]
-            ) / len(define_undef_union)
-        heterogeneous = has_value_conflict or has_define_undef_activity
+        metrics = symbol_state_metrics(state)
+        project_evidence = project_rows_by_symbol[name]
+        project_value_conflict_count = sum(
+            row["has_value_conflict"] for row in project_evidence
+        )
+        project_define_undef_activity_count = sum(
+            row["has_define_undef_activity"] for row in project_evidence
+        )
+        heterogeneous_project_count = sum(
+            row["is_heterogeneous"] for row in project_evidence
+        )
+        homogeneous_project_count = len(project_evidence) - heterogeneous_project_count
+        cross_project_only_value_heterogeneity = (
+            metrics["has_value_conflict"] and project_value_conflict_count == 0
+        )
         symbol_row = {
             "symbol": name,
-            "source_unit_support": len(state["all_units"]),
-            "condition_source_unit_support": len(state["condition_units"]),
-            "define_source_unit_support": len(state["define_units"]),
-            "undef_source_unit_support": len(state["undef_units"]),
             "project_support": len(state["projects"]),
-            "source_unit_support_by_mode": {
-                mode: len(unit_ids)
-                for mode, unit_ids in sorted(state["source_mode_units"].items())
-            },
-            "define_operations": total_define_operations,
-            "undef_operations": state["undef_operations"],
-            "function_like_define_operations": state["function_like_defines"],
-            "define_values": define_values,
-            "dominant_define_value": dominant_value,
-            "dominant_define_value_ratio": dominant_ratio,
-            "replacement_conflict_rate": replacement_conflict_rate,
-            "define_undef_overlap_rate": define_undef_overlap_rate,
-            "has_value_conflict": has_value_conflict,
-            "has_define_undef_activity": has_define_undef_activity,
+            **metrics,
+            "homogeneous_project_count": homogeneous_project_count,
+            "heterogeneous_project_count": heterogeneous_project_count,
+            "project_value_conflict_count": project_value_conflict_count,
+            "project_define_undef_activity_count": project_define_undef_activity_count,
+            "all_projects_homogeneous": heterogeneous_project_count == 0,
+            "cross_project_only_value_heterogeneity": cross_project_only_value_heterogeneity,
         }
         symbol_rows.append(symbol_row)
-        if heterogeneous:
+        if metrics["is_heterogeneous"]:
             heterogeneous_rows.append(symbol_row)
 
     total_units = len(index_rows)
@@ -343,7 +388,18 @@ def analyze(index_rows: list[dict[str, Any]]) -> tuple[
             "units_with_undefs": units_with_undefs,
             "macro_facts": dict(sorted(macro_fact_totals.items())),
             "unique_symbols": len(symbol_rows),
+            "symbol_project_pairs": len(symbol_project_rows),
             "heterogeneous_symbols": len(heterogeneous_rows),
+            "heterogeneous_symbol_project_pairs": sum(
+                row["is_heterogeneous"] for row in symbol_project_rows
+            ),
+            "globally_heterogeneous_but_all_projects_homogeneous": sum(
+                row["is_heterogeneous"] and row["all_projects_homogeneous"]
+                for row in symbol_rows
+            ),
+            "cross_project_only_value_heterogeneous_symbols": sum(
+                row["cross_project_only_value_heterogeneity"] for row in symbol_rows
+            ),
             "conditions": len(condition_rows),
             "unresolved_records": len(unresolved_rows),
             "condition_class": dict(sorted(condition_class_counts.items())),
@@ -357,17 +413,32 @@ def analyze(index_rows: list[dict[str, Any]]) -> tuple[
         },
         "projects": project_rows,
     }
-    return summary, symbol_rows, condition_rows, heterogeneous_rows, unresolved_rows
+    return (
+        summary,
+        symbol_rows,
+        symbol_project_rows,
+        condition_rows,
+        heterogeneous_rows,
+        unresolved_rows,
+    )
 
 
 def build(macro_index_path: Path, macro_extract_manifest_path: Path, output_dir: Path) -> dict[str, Any]:
     index_rows = list(iter_jsonl(macro_index_path))
-    summary, symbols, conditions, heterogeneous_symbols, unresolved = analyze(index_rows)
+    (
+        summary,
+        symbols,
+        symbol_projects,
+        conditions,
+        heterogeneous_symbols,
+        unresolved,
+    ) = analyze(index_rows)
     output_dir.mkdir(parents=True, exist_ok=True)
 
     artifacts: dict[str, dict[str, Any]] = {}
     for filename, rows in (
         ("symbols.jsonl", symbols),
+        ("symbol_projects.jsonl", symbol_projects),
         ("conditions.jsonl", conditions),
         ("heterogeneous_symbols.jsonl", heterogeneous_symbols),
         ("unresolved.jsonl", unresolved),
