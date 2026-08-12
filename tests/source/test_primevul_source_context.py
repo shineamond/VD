@@ -139,6 +139,12 @@ class PrimeVulSourceContextTests(unittest.TestCase):
             )
             self.assertEqual(contexts[0]["source_mode"], "full_file")
             self.assertEqual(contexts[0]["slice_match"], "exact")
+            self.assertEqual(contexts[0]["declared_start_line"], 2)
+            self.assertEqual(contexts[0]["declared_end_line"], 4)
+            self.assertEqual(contexts[0]["snippet_match_start_line"], 2)
+            self.assertEqual(contexts[0]["snippet_match_end_line"], 4)
+            self.assertNotIn("target_start_line", contexts[0])
+            self.assertNotIn("target_end_line", contexts[0])
 
             units = list(
                 primevul_source_context.iter_jsonl(

@@ -365,9 +365,9 @@ def build(
                 info.get("start_line"),
                 info.get("end_line"),
             )
-            located_start_line = info.get("start_line")
-            located_end_line = info.get("end_line")
             usable = line_range_valid and match in ACCEPTED_SLICE_MATCHES
+            snippet_match_start_line = info.get("start_line") if usable else None
+            snippet_match_end_line = info.get("end_line") if usable else None
 
             if not usable:
                 located_match, start_line, end_line = locate_unique_in_file(
@@ -376,8 +376,8 @@ def build(
                 )
                 if located_match != "not_found_in_file":
                     match = located_match
-                    located_start_line = start_line
-                    located_end_line = end_line
+                    snippet_match_start_line = start_line
+                    snippet_match_end_line = end_line
                     usable = True
 
             slice_counts[match] += 1
@@ -428,8 +428,8 @@ def build(
                         **base_context,
                         "source_mode": "full_file",
                         "source_unit_id": source_unit_id,
-                        "target_start_line": located_start_line,
-                        "target_end_line": located_end_line,
+                        "snippet_match_start_line": snippet_match_start_line,
+                        "snippet_match_end_line": snippet_match_end_line,
                         "declared_start_line": info.get("start_line"),
                         "declared_end_line": info.get("end_line"),
                         "slice_match": match,
@@ -439,17 +439,21 @@ def build(
                 counts["full_file"] += 1
                 continue
 
+            fallback_audit = {
+                "candidate_drive_path": drive_path,
+                "declared_start_line": info.get("start_line"),
+                "declared_end_line": info.get("end_line"),
+                "slice_match": match,
+                "path_resolution": path_resolution,
+            }
+            if snippet_match_start_line is not None and snippet_match_end_line is not None:
+                fallback_audit["snippet_match_start_line"] = snippet_match_start_line
+                fallback_audit["snippet_match_end_line"] = snippet_match_end_line
             add_snippet(
                 canonical_row,
                 base_context,
                 "file_mapping_not_verified",
-                candidate_drive_path=drive_path,
-                target_start_line=located_start_line,
-                target_end_line=located_end_line,
-                declared_start_line=info.get("start_line"),
-                declared_end_line=info.get("end_line"),
-                slice_match=match,
-                path_resolution=path_resolution,
+                **fallback_audit,
             )
 
     units = sorted(source_units.values(), key=lambda row: row["source_unit_id"])
@@ -473,12 +477,12 @@ def build(
     )
 
     manifest = {
-        "schema_version": 3,
+        "schema_version": 4,
         "manifest_type": "source_context",
         "dataset": "primevul",
         "generator": {
             "path": "pipeline/source/primevul_source_context.py",
-            "version": 3,
+            "version": 4,
         },
         "policy": {
             "name": "primevul_source_context",
@@ -490,6 +494,11 @@ def build(
                 "rstrip_unique_in_file",
             ],
             "canonical_code_is_never_overwritten": True,
+            "sample_context_span_contract": {
+                "declared_span": "upstream file_info start_line/end_line metadata",
+                "snippet_match_span": "verified location of canonical snippet in selected full file",
+                "target_method_span": "not asserted at source-context stage; resolved downstream by parser",
+            },
             "source_unit_id_contract": {
                 "canonical_snippet": "snippet_<sample_id>",
                 "full_file": "file_primevul_<first_16_hex_of_identity_sha256>",
