@@ -18,6 +18,15 @@ def branch(condition: str, classification: str, symbols: list[str]) -> dict:
         "condition_normalized": condition,
         "condition_class": classification,
         "condition_parse_status": "supported_lexical",
+        "condition_features": {
+            "has_defined": False,
+            "has_value_identifier": bool(symbols),
+            "has_helper_call": False,
+            "has_comparison": False,
+            "has_arithmetic_or_bitwise": False,
+            "has_boolean_operator": False,
+            "has_unary_not": False,
+        },
         "condition_symbols": {
             "defined": [],
             "value_identifiers": symbols,
@@ -93,6 +102,8 @@ class MacroCorpusAuditTests(unittest.TestCase):
         self.assertEqual(len(conditions), 2)
         self.assertEqual(conditions[0]["defined_symbols"], [])
         self.assertEqual(conditions[0]["value_identifiers"], ["FEATURE"])
+        self.assertTrue(conditions[0]["condition_features"]["has_value_identifier"])
+        self.assertEqual(summary["counts"]["condition_feature"]["has_value_identifier"], 2)
         self.assertEqual(unresolved, [])
 
         feature = symbols[0]

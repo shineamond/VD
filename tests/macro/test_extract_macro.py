@@ -75,6 +75,39 @@ int x;
         self.assertEqual(symbols["defined"], ["FOO"])
         self.assertEqual(symbols["value_identifiers"], ["BAR", "VERSION"])
         self.assertEqual(symbols["all"], ["BAR", "FOO", "VERSION"])
+        self.assertEqual(
+            row["gates"][0]["branches"][0]["condition_features"],
+            {
+                "has_defined": True,
+                "has_value_identifier": True,
+                "has_helper_call": False,
+                "has_comparison": True,
+                "has_arithmetic_or_bitwise": False,
+                "has_boolean_operator": True,
+                "has_unary_not": False,
+            },
+        )
+
+    def test_redundant_parentheses_keep_defined_only_shape(self) -> None:
+        source = b"#if ((defined(FOO)))\nint x;\n#endif\n"
+        row = extract_macro.extract_macro_index(source_unit(), source, "utf-8")
+        branch = row["gates"][0]["branches"][0]
+        self.assertEqual(branch["condition_class"], "defined_only")
+        self.assertTrue(branch["condition_features"]["has_defined"])
+
+    def test_negated_identifier_keeps_identifier_shape(self) -> None:
+        source = b"#if !(DEBUG)\nint x;\n#endif\n"
+        row = extract_macro.extract_macro_index(source_unit(), source, "utf-8")
+        branch = row["gates"][0]["branches"][0]
+        self.assertEqual(branch["condition_class"], "identifier")
+        self.assertEqual(branch["condition_symbols"]["value_identifiers"], ["DEBUG"])
+        self.assertTrue(branch["condition_features"]["has_unary_not"])
+
+    def test_integer_literal_with_suffix_is_constant(self) -> None:
+        source = b"#if ((2UL))\nint x;\n#endif\n"
+        row = extract_macro.extract_macro_index(source_unit(), source, "utf-8")
+        branch = row["gates"][0]["branches"][0]
+        self.assertEqual(branch["condition_class"], "constant")
 
     def test_multiline_condition_uses_backslash_continuation_only(self) -> None:
         source = b"#if defined(A) && \\\n    defined(B)\nint x;\n#endif\n"
@@ -105,6 +138,7 @@ int x;
         row = extract_macro.extract_macro_index(source_unit(), source, "utf-8")
         branch = row["gates"][0]["branches"][0]
         self.assertEqual(branch["condition_class"], "helper_like_call")
+        self.assertTrue(branch["condition_features"]["has_helper_call"])
         self.assertEqual(branch["condition_parse_status"], "supported_lexical")
 
     def test_directive_inside_block_comment_is_ignored(self) -> None:

@@ -12,13 +12,14 @@ from pathlib import Path
 from typing import Any, Iterable
 
 EXTRACTOR_NAME = "macro_extract"
-EXTRACTOR_VERSION = 2
-SCHEMA_VERSION = 2
+EXTRACTOR_VERSION = 3
+SCHEMA_VERSION = 3
 SPLITS = ("train", "valid", "test")
 CLASSIFICATION_FILES = {split: f"primevul_{split}.jsonl" for split in SPLITS}
 DIRECTIVE_RE = re.compile(r"^\s*#\s*(?P<keyword>[A-Za-z_]\w*)\b(?P<rest>.*)$")
 DEFINED_RE = re.compile(r"\bdefined\s*(?:\(\s*([A-Za-z_]\w*)\s*\)|([A-Za-z_]\w*))")
 IDENTIFIER_RE = re.compile(r"[A-Za-z_]\w*")
+INTEGER_LITERAL_RE = re.compile(r"(?:0[xX][0-9A-Fa-f]+|\d+)(?:[uUlL]+)?")
 TOKEN_RE = re.compile(
     r"""
     (?P<ws>\s+)
@@ -191,29 +192,95 @@ def condition_symbols(expression: str, tokens: list[str]) -> dict[str, list[str]
     }
 
 
+def strip_redundant_outer_parentheses(tokens: list[str]) -> list[str]:
+    stripped = list(tokens)
+    while len(stripped) >= 2 and stripped[0] == "(" and stripped[-1] == ")":
+        depth = 0
+        encloses_all = True
+        for index, token in enumerate(stripped):
+            if token == "(":
+                depth += 1
+            elif token == ")":
+                depth -= 1
+                if depth < 0:
+                    return stripped
+            if depth == 0 and index < len(stripped) - 1:
+                encloses_all = False
+                break
+        if depth != 0 or not encloses_all:
+            break
+        stripped = stripped[1:-1]
+    return stripped
+
+
+def helper_call_names(expression: str) -> list[str]:
+    return sorted(
+        {
+            name
+            for name in IDENTIFIER_RE.findall(expression)
+            if name != "defined" and re.search(rf"\b{re.escape(name)}\s*\(", expression)
+        }
+    )
+
+
+def condition_features(
+    expression: str,
+    tokens: list[str],
+    symbols: dict[str, list[str]],
+) -> dict[str, bool]:
+    return {
+        "has_defined": bool(symbols["defined"]),
+        "has_value_identifier": bool(symbols["value_identifiers"]),
+        "has_helper_call": bool(helper_call_names(expression)),
+        "has_comparison": any(token in COMPARISON_OPERATORS for token in tokens),
+        "has_arithmetic_or_bitwise": any(
+            token in ARITHMETIC_BITWISE_OPERATORS for token in tokens
+        ),
+        "has_boolean_operator": "&&" in tokens or "||" in tokens,
+        "has_unary_not": "!" in tokens,
+    }
+
+
+def is_defined_only_shape(tokens: list[str]) -> bool:
+    core = strip_redundant_outer_parentheses(tokens)
+    if core and core[0] == "!":
+        core = strip_redundant_outer_parentheses(core[1:])
+    if len(core) == 2:
+        return core[0] == "defined" and bool(IDENTIFIER_RE.fullmatch(core[1]))
+    if len(core) == 4:
+        return (
+            core[0] == "defined"
+            and core[1] == "("
+            and bool(IDENTIFIER_RE.fullmatch(core[2]))
+            and core[3] == ")"
+        )
+    return False
+
+
+def is_identifier_shape(tokens: list[str]) -> bool:
+    core = strip_redundant_outer_parentheses(tokens)
+    if core and core[0] == "!":
+        core = strip_redundant_outer_parentheses(core[1:])
+    return len(core) == 1 and bool(IDENTIFIER_RE.fullmatch(core[0]))
+
+
 def condition_class(expression: str, tokens: list[str], has_unsupported_token: bool) -> str:
     if has_unsupported_token or not expression:
         return "unsupported"
-    compact = expression.replace(" ", "")
-    if compact in {"0", "1", "(0)", "(1)"}:
+    core = strip_redundant_outer_parentheses(tokens)
+    if len(core) == 1 and INTEGER_LITERAL_RE.fullmatch(core[0]):
         return "constant"
-    if re.fullmatch(r"!?defined\([A-Za-z_]\w*\)", compact):
+    if is_defined_only_shape(tokens):
         return "defined_only"
     if "&&" in tokens or "||" in tokens:
         return "compound_boolean"
-    helper_calls = [
-        name
-        for name in IDENTIFIER_RE.findall(expression)
-        if name != "defined" and re.search(rf"\b{re.escape(name)}\s*\(", expression)
-    ]
-    if helper_calls:
+    if helper_call_names(expression):
         return "helper_like_call"
     if any(token in COMPARISON_OPERATORS for token in tokens):
         return "comparison"
     if any(token in ARITHMETIC_BITWISE_OPERATORS for token in tokens):
         return "arithmetic_or_bitwise"
-    identifiers = [token for token in tokens if IDENTIFIER_RE.fullmatch(token)]
-    if len(identifiers) == 1 and len(tokens) == 1:
+    if is_identifier_shape(tokens):
         return "identifier"
     return "other_supported"
 
@@ -275,6 +342,7 @@ class Branch:
     condition_normalized: str | None
     condition_tokens: list[str]
     condition_symbols: dict[str, list[str]]
+    condition_features: dict[str, bool]
     condition_class: str | None
     condition_parse_status: str | None
     directive_start_line: int
@@ -320,12 +388,22 @@ def make_branch(
     normalized: str | None = None
     tokens: list[str] = []
     symbols = {"defined": [], "value_identifiers": [], "all": []}
+    features = {
+        "has_defined": False,
+        "has_value_identifier": False,
+        "has_helper_call": False,
+        "has_comparison": False,
+        "has_arithmetic_or_bitwise": False,
+        "has_boolean_operator": False,
+        "has_unary_not": False,
+    }
     classification: str | None = None
     parse_status: str | None = None
     if condition_raw is not None:
         normalized = normalize_whitespace(strip_directive_comments(condition_raw))
         tokens, unsupported = tokenize_condition(normalized)
         symbols = condition_symbols(normalized, tokens)
+        features = condition_features(normalized, tokens, symbols)
         classification = condition_class(normalized, tokens, unsupported)
         parse_status = "unsupported_token" if unsupported else "supported_lexical"
         if not normalized:
@@ -338,6 +416,7 @@ def make_branch(
         condition_normalized=normalized,
         condition_tokens=tokens,
         condition_symbols=symbols,
+        condition_features=features,
         condition_class=classification,
         condition_parse_status=parse_status,
         directive_start_line=directive_start_line,
@@ -585,6 +664,7 @@ def build(
     structure_counts: Counter[str] = Counter()
     aggregate_stats: Counter[str] = Counter()
     condition_classes: Counter[str] = Counter()
+    condition_feature_counts: Counter[str] = Counter()
     rows: list[dict[str, Any]] = []
     for source_unit in source_units:
         source_bytes, encoding = load_source_bytes(source_unit, file_root, canonical_codes)
@@ -598,6 +678,8 @@ def build(
             for branch in gate["branches"]:
                 if branch["condition_class"] is not None:
                     condition_classes[branch["condition_class"]] += 1
+                    for feature, enabled in branch["condition_features"].items():
+                        condition_feature_counts[feature] += int(enabled)
 
     rows.sort(key=lambda row: row["source_unit_id"])
     index_path = output_dir / "macro_index.jsonl"
@@ -622,6 +704,16 @@ def build(
                 "value_identifiers": "identifiers used as values/expressions outside defined(...) atoms",
                 "all": "union of defined and value_identifiers",
             },
+            "condition_class": "single primary syntactic shape with deterministic precedence",
+            "condition_features": [
+                "has_defined",
+                "has_value_identifier",
+                "has_helper_call",
+                "has_comparison",
+                "has_arithmetic_or_bitwise",
+                "has_boolean_operator",
+                "has_unary_not",
+            ],
             "macro_index_schema_version": SCHEMA_VERSION,
         },
         "inputs": {
@@ -634,6 +726,7 @@ def build(
             "structure_status": dict(sorted(structure_counts.items())),
             "macro_facts": dict(sorted(aggregate_stats.items())),
             "condition_class": dict(sorted(condition_classes.items())),
+            "condition_feature": dict(sorted(condition_feature_counts.items())),
         },
         "output": {
             "path": index_path.name,

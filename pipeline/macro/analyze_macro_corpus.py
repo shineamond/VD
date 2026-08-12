@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import Any, Iterable
 
 AUDIT_NAME = "macro_corpus_audit"
-AUDIT_VERSION = 3
-SCHEMA_VERSION = 3
+AUDIT_VERSION = 4
+SCHEMA_VERSION = 4
 
 
 def sha256_file(path: Path) -> str:
@@ -117,6 +117,7 @@ def analyze(index_rows: list[dict[str, Any]]) -> tuple[
     macro_facts_by_mode: dict[str, Counter[str]] = defaultdict(Counter)
     unit_features_by_mode: dict[str, Counter[str]] = defaultdict(Counter)
     condition_class_counts: Counter[str] = Counter()
+    condition_feature_counts: Counter[str] = Counter()
     branch_spans: list[int] = []
     gate_depths: list[int] = []
     gates_per_unit: list[int] = []
@@ -199,6 +200,9 @@ def analyze(index_rows: list[dict[str, Any]]) -> tuple[
                     continue
                 classification = branch["condition_class"] or "unsupported"
                 condition_class_counts[classification] += 1
+                features = branch["condition_features"]
+                for feature, enabled in features.items():
+                    condition_feature_counts[feature] += int(enabled)
                 symbols = branch["condition_symbols"]["all"]
                 condition_row = {
                     "source_unit_id": source_unit_id,
@@ -210,6 +214,7 @@ def analyze(index_rows: list[dict[str, Any]]) -> tuple[
                     "branch_kind": branch["kind"],
                     "condition": condition,
                     "condition_class": classification,
+                    "condition_features": features,
                     "parse_status": branch["condition_parse_status"],
                     "symbols": symbols,
                     "defined_symbols": branch["condition_symbols"]["defined"],
@@ -342,6 +347,7 @@ def analyze(index_rows: list[dict[str, Any]]) -> tuple[
             "conditions": len(condition_rows),
             "unresolved_records": len(unresolved_rows),
             "condition_class": dict(sorted(condition_class_counts.items())),
+            "condition_feature": dict(sorted(condition_feature_counts.items())),
         },
         "distributions": {
             "gates_per_source_unit": distribution_summary(gates_per_unit),
