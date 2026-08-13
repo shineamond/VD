@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import Any, Iterable
 
 EXTRACTOR_NAME = "macro_extract"
-EXTRACTOR_VERSION = 3
-SCHEMA_VERSION = 3
+EXTRACTOR_VERSION = 4
+SCHEMA_VERSION = 4
 SPLITS = ("train", "valid", "test")
 CLASSIFICATION_FILES = {split: f"primevul_{split}.jsonl" for split in SPLITS}
 DIRECTIVE_RE = re.compile(r"^\s*#\s*(?P<keyword>[A-Za-z_]\w*)\b(?P<rest>.*)$")
@@ -75,6 +75,24 @@ def write_jsonl(path: Path, rows: Iterable[dict[str, Any]]) -> tuple[int, str]:
         os.fsync(handle.fileno())
     os.replace(temporary_path, path)
     return row_count, digest.hexdigest()
+
+
+def normalize_physical_newlines(value: str) -> str:
+    return value.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def split_physical_lines_keepends(value: str) -> list[str]:
+    normalized = normalize_physical_newlines(value)
+    if not normalized:
+        return []
+    parts = normalized.split("\n")
+    ended_with_newline = normalized.endswith("\n")
+    if ended_with_newline:
+        parts.pop()
+    return [
+        part + "\n" if index < len(parts) - 1 or ended_with_newline else part
+        for index, part in enumerate(parts)
+    ]
 
 
 def normalize_whitespace(value: str) -> str:
@@ -430,9 +448,9 @@ def extract_macro_index(
     source_bytes: bytes,
     text_encoding: str,
 ) -> dict[str, Any]:
-    source_text = source_bytes.decode(text_encoding)
+    source_text = normalize_physical_newlines(source_bytes.decode(text_encoding))
     directive_text = mask_comments_preserve_newlines(source_text)
-    lines = directive_text.splitlines(keepends=True)
+    lines = split_physical_lines_keepends(directive_text)
     gates: list[Gate] = []
     operations: list[MacroOperation] = []
     stack: list[Gate] = []
@@ -699,6 +717,11 @@ def build(
             "source_repair": False,
             "malformed_directives_are_reported_not_repaired": True,
             "directive_continuation": "trailing_backslash_only",
+            "line_coordinate_contract": {
+                "newline_normalization": "CRLF_and_CR_to_LF",
+                "line_boundary": "LF_only",
+                "non_newline_whitespace_does_not_advance_line": True,
+            },
             "condition_symbols": {
                 "defined": "identifiers tested by defined(...) or !defined(...)",
                 "value_identifiers": "identifiers used as values/expressions outside defined(...) atoms",

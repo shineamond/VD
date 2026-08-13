@@ -5,13 +5,21 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable
 
 SPLITS = ("train", "valid", "test")
 CLASSIFICATION_FILES = {split: f"primevul_{split}.jsonl" for split in SPLITS}
-ACCEPTED_SLICE_MATCHES = {"exact", "newline_normalized", "outer_whitespace"}
+ACCEPTED_SLICE_MATCHES = {
+    "exact",
+    "newline_normalized",
+    "outer_whitespace",
+    "leading_indentation_normalized",
+    "lexical_whitespace_normalized",
+    "blank_line_normalized",
+}
 SOURCE_UNIT_HASH_PREFIX_LENGTH = 16
 
 
@@ -51,6 +59,245 @@ def normalize_newlines(value: str) -> str:
     return value.replace("\r\n", "\n").replace("\r", "\n")
 
 
+def split_physical_lines(value: str) -> list[str]:
+    normalized = normalize_newlines(value)
+    if not normalized:
+        return []
+    lines = normalized.split("\n")
+    if normalized.endswith("\n"):
+        lines.pop()
+    return lines
+
+
+def is_line_splice_prefix(line: str) -> bool:
+    stripped = line.rstrip(" \t")
+    return stripped.endswith("\\") or stripped.endswith("??/")
+
+
+def leading_indentation_equivalent(code: str, source_slice: str) -> bool:
+    canonical_lines = split_physical_lines(code)
+    source_lines = split_physical_lines(source_slice)
+    if len(canonical_lines) != len(source_lines):
+        return False
+
+    # Raw-string contents can span physical lines without a line-splice marker,
+    # so leading whitespace may be literal payload rather than indentation.
+    raw_string_marker = re.compile(r'(?:u8|u|U|L)?R"')
+    if raw_string_marker.search(code) or raw_string_marker.search(source_slice):
+        return False
+
+    saw_indentation_difference = False
+    for index, (canonical_line, source_line) in enumerate(
+        zip(canonical_lines, source_lines)
+    ):
+        if canonical_line == source_line:
+            continue
+        if canonical_line.lstrip(" \t") != source_line.lstrip(" \t"):
+            return False
+        if index > 0 and (
+            is_line_splice_prefix(canonical_lines[index - 1])
+            or is_line_splice_prefix(source_lines[index - 1])
+        ):
+            return False
+        saw_indentation_difference = True
+    return saw_indentation_difference
+
+
+MULTI_CHAR_PUNCTUATORS = tuple(
+    sorted(
+        {
+            "%:%:", "<<=", ">>=", "...", "->*", ".*", "++", "--", "->",
+            "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "*=", "/=",
+            "%=", "+=", "-=", "&=", "^=", "|=", "##", "<:", ":>", "<%",
+            "%>", "%:", "::",
+        },
+        key=len,
+        reverse=True,
+    )
+)
+
+
+def horizontal_edge_whitespace(line: str) -> tuple[str, str]:
+    leading_length = len(line) - len(line.lstrip(" \t"))
+    trailing_length = len(line) - len(line.rstrip(" \t"))
+    leading = line[:leading_length]
+    trailing = line[len(line) - trailing_length :] if trailing_length else ""
+    return leading, trailing
+
+
+def has_line_splice(value: str) -> bool:
+    return any(is_line_splice_prefix(line) for line in split_physical_lines(value))
+
+
+def scan_quoted_token(value: str, start: int, quote_index: int) -> tuple[str, int] | None:
+    quote = value[quote_index]
+    index = quote_index + 1
+    escaped = False
+    while index < len(value):
+        character = value[index]
+        if character == "\n":
+            return None
+        if escaped:
+            escaped = False
+        elif character == "\\":
+            escaped = True
+        elif character == quote:
+            return value[start : index + 1], index + 1
+        index += 1
+    return None
+
+
+def preprocessing_tokens_without_horizontal_whitespace(value: str) -> list[str] | None:
+    normalized = normalize_newlines(value)
+    if re.search(r'(?:u8|u|U|L)?R"', normalized):
+        return None
+    if has_line_splice(normalized):
+        return None
+
+    tokens: list[str] = []
+    index = 0
+    while index < len(normalized):
+        character = normalized[index]
+        if character in " \t":
+            index += 1
+            continue
+        if character == "\n":
+            tokens.append("\n")
+            index += 1
+            continue
+
+        if normalized.startswith("//", index):
+            end = normalized.find("\n", index)
+            if end < 0:
+                end = len(normalized)
+            tokens.append(normalized[index:end])
+            index = end
+            continue
+        if normalized.startswith("/*", index):
+            end = normalized.find("*/", index + 2)
+            if end < 0:
+                return None
+            end += 2
+            tokens.append(normalized[index:end])
+            index = end
+            continue
+
+        quote_index: int | None = None
+        if character in {'"', "'"}:
+            quote_index = index
+        else:
+            for prefix in ("u8", "u", "U", "L"):
+                candidate = index + len(prefix)
+                if normalized.startswith(prefix, index) and candidate < len(normalized):
+                    if normalized[candidate] in {'"', "'"}:
+                        quote_index = candidate
+                        break
+        if quote_index is not None:
+            quoted = scan_quoted_token(normalized, index, quote_index)
+            if quoted is None:
+                return None
+            token, index = quoted
+            tokens.append(token)
+            continue
+
+        if character.isalpha() or character in {"_", "$"}:
+            end = index + 1
+            while end < len(normalized) and (
+                normalized[end].isalnum() or normalized[end] in {"_", "$"}
+            ):
+                end += 1
+            tokens.append(normalized[index:end])
+            index = end
+            continue
+
+        if character.isdigit() or (
+            character == "." and index + 1 < len(normalized) and normalized[index + 1].isdigit()
+        ):
+            end = index + 1
+            while end < len(normalized):
+                current = normalized[end]
+                previous = normalized[end - 1]
+                if current.isalnum() or current in {"_", ".", "'"}:
+                    end += 1
+                    continue
+                if current in {"+", "-"} and previous in {"e", "E", "p", "P"}:
+                    end += 1
+                    continue
+                break
+            tokens.append(normalized[index:end])
+            index = end
+            continue
+
+        matched = next(
+            (punctuator for punctuator in MULTI_CHAR_PUNCTUATORS if normalized.startswith(punctuator, index)),
+            None,
+        )
+        if matched is not None:
+            if "#" in matched:
+                return None
+            tokens.append(matched)
+            index += len(matched)
+            continue
+        if character == "#":
+            return None
+
+        # Single-character punctuation/other bytes are preserved exactly. This is
+        # intentionally fail-closed for token classes not modeled above.
+        tokens.append(character)
+        index += 1
+
+    return tokens
+
+
+def lexical_whitespace_equivalent(code: str, source_slice: str) -> bool:
+    canonical_lines = split_physical_lines(code)
+    source_lines = split_physical_lines(source_slice)
+    if len(canonical_lines) != len(source_lines):
+        return False
+
+    saw_difference = False
+    for canonical_line, source_line in zip(canonical_lines, source_lines):
+        if canonical_line == source_line:
+            continue
+        canonical_edges = horizontal_edge_whitespace(canonical_line)
+        source_edges = horizontal_edge_whitespace(source_line)
+        if canonical_edges != source_edges:
+            return False
+        saw_difference = True
+    if not saw_difference:
+        return False
+
+    canonical_tokens = preprocessing_tokens_without_horizontal_whitespace(code)
+    source_tokens = preprocessing_tokens_without_horizontal_whitespace(source_slice)
+    return canonical_tokens is not None and canonical_tokens == source_tokens
+
+
+def blank_line_equivalent(code: str, source_slice: str) -> bool:
+    canonical_lines = split_physical_lines(code)
+    source_lines = split_physical_lines(source_slice)
+    if len(canonical_lines) == len(source_lines):
+        return False
+
+    def unsafe(lines: list[str]) -> bool:
+        if any(line.lstrip(" \t").startswith("#") for line in lines):
+            return True
+        if any(is_line_splice_prefix(line) for line in lines):
+            return True
+        joined = "\n".join(lines)
+        if re.search(r'(?:u8|u|U|L)?R"', joined):
+            return True
+        if re.search(r'(?<![A-Za-z0-9_$])__LINE__(?![A-Za-z0-9_$])', joined):
+            return True
+        return False
+
+    if unsafe(canonical_lines) or unsafe(source_lines):
+        return False
+
+    canonical_nonblank = [line for line in canonical_lines if line.strip(" \t") != ""]
+    source_nonblank = [line for line in source_lines if line.strip(" \t") != ""]
+    return canonical_nonblank == source_nonblank
+
+
 def slice_match(
     code: str,
     source_text: str,
@@ -65,7 +312,7 @@ def slice_match(
     ):
         return "invalid_line_range", False
 
-    source_lines = normalize_newlines(source_text).splitlines()
+    source_lines = split_physical_lines(source_text)
     if end_line > len(source_lines):
         return "line_range_out_of_bounds", False
 
@@ -77,6 +324,12 @@ def slice_match(
         return "newline_normalized", True
     if source_slice.strip() == canonical_code.strip():
         return "outer_whitespace", True
+    if leading_indentation_equivalent(canonical_code, source_slice):
+        return "leading_indentation_normalized", True
+    if lexical_whitespace_equivalent(canonical_code, source_slice):
+        return "lexical_whitespace_normalized", True
+    if blank_line_equivalent(canonical_code, source_slice):
+        return "blank_line_normalized", True
     if canonical_code.strip() and canonical_code.strip() in source_slice:
         return "canonical_contained_in_slice", True
     if source_slice.strip() and source_slice.strip() in canonical_code:
@@ -98,8 +351,8 @@ def locate_unique_in_file(
             end_line = start_line + normalized_code.count("\n")
             return "exact_unique_in_file", start_line, end_line
 
-    rstrip_source = "\n".join(line.rstrip() for line in normalized_source.splitlines())
-    rstrip_code = "\n".join(line.rstrip() for line in normalized_code.splitlines()).strip("\n")
+    rstrip_source = "\n".join(line.rstrip() for line in split_physical_lines(normalized_source))
+    rstrip_code = "\n".join(line.rstrip() for line in split_physical_lines(normalized_code)).strip("\n")
     if rstrip_code:
         first_match = rstrip_source.find(rstrip_code)
         second_match = rstrip_source.find(rstrip_code, first_match + 1)
@@ -477,23 +730,53 @@ def build(
     )
 
     manifest = {
-        "schema_version": 4,
+        "schema_version": 8,
         "manifest_type": "source_context",
         "dataset": "primevul",
         "generator": {
             "path": "pipeline/source/primevul_source_context.py",
-            "version": 4,
+            "version": 8,
         },
         "policy": {
             "name": "primevul_source_context",
-            "version": 1,
+            "version": 5,
             "precedence": ["verified_full_file", "canonical_snippet"],
             "accepted_declared_slice_matches": sorted(ACCEPTED_SLICE_MATCHES),
+            "leading_indentation_match_contract": {
+                "same_physical_line_count": True,
+                "normalization": "leading_spaces_and_tabs_only_per_line",
+                "internal_and_trailing_whitespace_preserved": True,
+                "line_splice_payload_changes_rejected": True,
+                "raw_string_sources_rejected": True,
+            },
+            "lexical_whitespace_match_contract": {
+                "same_physical_line_count": True,
+                "leading_and_trailing_horizontal_whitespace_preserved": True,
+                "ignored_whitespace": "internal_spaces_and_tabs_between_equal_preprocessing_tokens",
+                "token_sequence_must_match": True,
+                "preprocessor_hash_tokens_rejected": True,
+                "line_splices_rejected": True,
+                "raw_string_sources_rejected": True,
+                "comments_and_literals_compared_as_exact_tokens": True,
+            },
+            "blank_line_match_contract": {
+                "normalization": "insert_or_delete_whitespace_only_physical_lines",
+                "nonblank_lines_preserved_exactly": True,
+                "preprocessor_directives_rejected": True,
+                "line_splices_rejected": True,
+                "raw_string_sources_rejected": True,
+                "line_macro___LINE___rejected": True,
+            },
             "whole_file_unique_localization": [
                 "exact_unique_in_file",
                 "rstrip_unique_in_file",
             ],
             "canonical_code_is_never_overwritten": True,
+            "line_coordinate_contract": {
+                "newline_normalization": "CRLF_and_CR_to_LF",
+                "line_boundary": "LF_only",
+                "non_newline_whitespace_does_not_advance_line": True,
+            },
             "sample_context_span_contract": {
                 "declared_span": "upstream file_info start_line/end_line metadata",
                 "snippet_match_span": "verified location of canonical snippet in selected full file",

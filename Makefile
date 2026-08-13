@@ -15,13 +15,15 @@ PRIMEVUL_FILE_CONTENTS_MANIFEST := manifests/releases/primevul_v0.1_file_content
 PRIMEVUL_SOURCE_CONTEXT ?= $(DATA_ROOT)/processed/primevul/source_context
 PRIMEVUL_MACRO_EXTRACT ?= $(DATA_ROOT)/processed/primevul/macro_extract
 PRIMEVUL_MACRO_AUDIT ?= $(DATA_ROOT)/processed/primevul/macro_audit
+PRIMEVUL_MACRO_TARGET_AUDIT ?= $(DATA_ROOT)/processed/primevul/macro_target_audit
 
 .PHONY: check unit smoke golden determinism probe statement-golden statement-determinism update-statement-golden \
 	primevul-release check-primevul-release primevul-v01-release check-primevul-v01-release \
 	primevul-adapt check-primevul-adapt primevul-file-contents-sync primevul-file-contents-manifest \
 	check-primevul-file-contents-manifest primevul-source-context check-primevul-source-context \
 	primevul-macro-extract check-primevul-macro-extract primevul-macro-audit \
-	check-primevul-macro-audit primevul-ingest check-primevul-ingest primevul-macro \
+	check-primevul-macro-audit primevul-macro-target-audit check-primevul-macro-target-audit \
+	primevul-ingest check-primevul-ingest primevul-macro \
 	check-primevul-macro all clean
 
 check:
@@ -116,6 +118,18 @@ check-primevul-macro-audit:
 	@echo "PrimeVul macro corpus audit determinism: PASS"
 	rm -rf "$(PRIMEVUL_MACRO_AUDIT).check"
 
+primevul-macro-target-audit:
+	python3 pipeline/macro/analyze_target_macro_context.py --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --source-context-manifest "$(PRIMEVUL_SOURCE_CONTEXT)/source_context_manifest.json" --macro-index "$(PRIMEVUL_MACRO_EXTRACT)/macro_index.jsonl" --macro-extract-manifest "$(PRIMEVUL_MACRO_EXTRACT)/macro_extract_manifest.json" --output-dir "$(PRIMEVUL_MACRO_TARGET_AUDIT)"
+
+check-primevul-macro-target-audit:
+	python3 pipeline/macro/analyze_target_macro_context.py --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --source-context-manifest "$(PRIMEVUL_SOURCE_CONTEXT)/source_context_manifest.json" --macro-index "$(PRIMEVUL_MACRO_EXTRACT)/macro_index.jsonl" --macro-extract-manifest "$(PRIMEVUL_MACRO_EXTRACT)/macro_extract_manifest.json" --output-dir "$(PRIMEVUL_MACRO_TARGET_AUDIT).check"
+	cmp "$(PRIMEVUL_MACRO_TARGET_AUDIT)/summary.json" "$(PRIMEVUL_MACRO_TARGET_AUDIT).check/summary.json"
+	cmp "$(PRIMEVUL_MACRO_TARGET_AUDIT)/sample_gates.jsonl" "$(PRIMEVUL_MACRO_TARGET_AUDIT).check/sample_gates.jsonl"
+	cmp "$(PRIMEVUL_MACRO_TARGET_AUDIT)/target_symbols.jsonl" "$(PRIMEVUL_MACRO_TARGET_AUDIT).check/target_symbols.jsonl"
+	cmp "$(PRIMEVUL_MACRO_TARGET_AUDIT)/ambiguous_source_units.jsonl" "$(PRIMEVUL_MACRO_TARGET_AUDIT).check/ambiguous_source_units.jsonl"
+	@echo "PrimeVul target macro context audit determinism: PASS"
+	rm -rf "$(PRIMEVUL_MACRO_TARGET_AUDIT).check"
+
 # Workflow targets intentionally call standalone stages in order.
 # Individual stage targets above never rebuild their upstream inputs.
 primevul-ingest:
@@ -136,11 +150,13 @@ primevul-macro:
 	$(MAKE) primevul-ingest
 	$(MAKE) primevul-macro-extract
 	$(MAKE) primevul-macro-audit
+	$(MAKE) primevul-macro-target-audit
 
 check-primevul-macro:
 	$(MAKE) check-primevul-ingest
 	$(MAKE) check-primevul-macro-extract
 	$(MAKE) check-primevul-macro-audit
+	$(MAKE) check-primevul-macro-target-audit
 
 all:
 	tests/joern/scripts/run_all.sh

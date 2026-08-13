@@ -1,0 +1,173 @@
+from __future__ import annotations
+
+import importlib.util
+import unittest
+from pathlib import Path
+
+MODULE_PATH = Path(__file__).resolve().parents[2] / "pipeline/macro/analyze_target_macro_context.py"
+spec = importlib.util.spec_from_file_location("analyze_target_macro_context", MODULE_PATH)
+assert spec and spec.loader
+analyze_target_macro_context = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(analyze_target_macro_context)
+
+
+def condition_branch(
+    index: int,
+    kind: str,
+    body_start: int,
+    body_end: int,
+    condition: str | None,
+    symbols: list[str],
+) -> dict:
+    return {
+        "branch_index": index,
+        "kind": kind,
+        "directive_start_line": body_start - 1,
+        "directive_end_line": body_start - 1,
+        "body_start_line": body_start,
+        "body_end_line": body_end,
+        "condition_normalized": condition,
+        "condition_class": "identifier" if condition is not None else None,
+        "condition_features": {
+            "has_defined": False,
+            "has_value_identifier": bool(symbols),
+            "has_helper_call": False,
+            "has_comparison": False,
+            "has_arithmetic_or_bitwise": False,
+            "has_boolean_operator": False,
+            "has_unary_not": False,
+        },
+        "condition_symbols": {
+            "defined": [],
+            "value_identifiers": symbols,
+            "all": symbols,
+        },
+    }
+
+
+def macro_row(source_unit_id: str = "file_primevul_demo") -> dict:
+    return {
+        "source_unit_id": source_unit_id,
+        "project": "demo",
+        "source_mode": "full_file",
+        "line_count": 60,
+        "structure_status": "valid",
+        "structure_errors": [],
+        "gates": [
+            {
+                "gate_id": 1,
+                "parent_gate_id": None,
+                "depth": 0,
+                "if_directive_line": 9,
+                "endif_line": 31,
+                "branches": [
+                    condition_branch(0, "if", 10, 20, "FEATURE", ["FEATURE"]),
+                    condition_branch(1, "else", 22, 30, None, []),
+                ],
+            },
+            {
+                "gate_id": 2,
+                "parent_gate_id": 1,
+                "depth": 1,
+                "if_directive_line": 13,
+                "endif_line": 16,
+                "branches": [
+                    condition_branch(0, "if", 14, 15, "INNER", ["INNER"]),
+                ],
+            },
+        ],
+    }
+
+
+def full_context(sample_id: str, start: int, end: int) -> dict:
+    return {
+        "id": sample_id,
+        "label": 1,
+        "source_unit_id": "file_primevul_demo",
+        "source_mode": "full_file",
+        "snippet_match_start_line": start,
+        "snippet_match_end_line": end,
+    }
+
+
+class TargetMacroContextAuditTests(unittest.TestCase):
+    def test_gate_relations_and_shared_view_incompatibility(self) -> None:
+        contexts = [
+            full_context("primevul_1", 12, 18),
+            full_context("primevul_2", 24, 25),
+            full_context("primevul_3", 40, 45),
+        ]
+        summary, samples, symbols, ambiguous = analyze_target_macro_context.analyze(
+            contexts, [macro_row()]
+        )
+        by_id = {row["sample_id"]: row for row in samples}
+
+        first = by_id["primevul_1"]
+        self.assertNotIn("label", first)
+        self.assertEqual(first["relevance_span"]["kind"], "verified_snippet_match")
+        self.assertEqual(first["relevant_gate_count"], 2)
+        self.assertEqual(
+            [gate["relation"] for gate in first["gates"]],
+            ["controls_target_inclusion", "internal_to_target"],
+        )
+        self.assertEqual(first["target_relevant_symbols"], ["FEATURE", "INNER"])
+
+        second_gate = by_id["primevul_2"]["gates"][0]
+        self.assertEqual(second_gate["relation"], "controls_target_inclusion")
+        self.assertEqual(second_gate["target_branch_indexes"], [1])
+        self.assertEqual(second_gate["relevant_condition_branch_indexes"], [0])
+        self.assertEqual(second_gate["symbols"], ["FEATURE"])
+
+        self.assertEqual(by_id["primevul_3"]["relevant_gate_count"], 0)
+        symbol_map = {row["symbol"]: row for row in symbols}
+        self.assertEqual(symbol_map["FEATURE"]["relevant_sample_support"], 2)
+        self.assertEqual(symbol_map["INNER"]["relevant_sample_support"], 1)
+        self.assertEqual(summary["counts"]["incompatible_target_branch_gate_pairs"], 1)
+        self.assertEqual(summary["counts"]["incompatible_target_branch_source_units"], 1)
+        self.assertEqual(summary["counts"]["incompatible_target_branch_samples"], 2)
+        self.assertEqual(len(ambiguous), 1)
+        self.assertIn("incompatible_target_branches", ambiguous[0]["reasons"])
+        required = ambiguous[0]["incompatible_gates"][0]["required_branches"]
+        self.assertEqual([row["branch_index"] for row in required], [0, 1])
+
+    def test_partial_overlap_is_explicitly_ambiguous(self) -> None:
+        contexts = [full_context("primevul_1", 9, 12)]
+        summary, samples, _, ambiguous = analyze_target_macro_context.analyze(
+            contexts, [macro_row()]
+        )
+        self.assertEqual(samples[0]["gates"][0]["relation"], "partial_overlap")
+        self.assertEqual(summary["counts"]["samples"]["with_partial_overlap"], 1)
+        self.assertEqual(len(ambiguous), 1)
+        self.assertIn("target_gate_partial_overlap", ambiguous[0]["reasons"])
+
+    def test_canonical_snippet_uses_entire_source_as_relevance_span(self) -> None:
+        row = macro_row("snippet_primevul_9")
+        row["source_mode"] = "canonical_snippet"
+        context = {
+            "id": "primevul_9",
+            "label": 0,
+            "source_unit_id": "snippet_primevul_9",
+            "source_mode": "canonical_snippet",
+        }
+        _, samples, _, _ = analyze_target_macro_context.analyze([context], [row])
+        self.assertEqual(
+            samples[0]["relevance_span"],
+            {"kind": "canonical_snippet_source", "start_line": 1, "end_line": 60},
+        )
+        self.assertEqual(
+            {gate["relation"] for gate in samples[0]["gates"]},
+            {"internal_to_target"},
+        )
+
+    def test_missing_verified_span_fails_closed(self) -> None:
+        context = {
+            "id": "primevul_1",
+            "source_unit_id": "file_primevul_demo",
+            "source_mode": "full_file",
+        }
+        with self.assertRaisesRegex(ValueError, "invalid verified snippet span"):
+            analyze_target_macro_context.analyze([context], [macro_row()])
+
+
+if __name__ == "__main__":
+    unittest.main()

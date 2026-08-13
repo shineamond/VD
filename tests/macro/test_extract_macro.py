@@ -109,6 +109,16 @@ int x;
         branch = row["gates"][0]["branches"][0]
         self.assertEqual(branch["condition_class"], "constant")
 
+    def test_form_feed_is_whitespace_not_a_line_boundary(self) -> None:
+        source = b"banner\fform-feed whitespace\n#if FEATURE\nint x;\n#endif\n"
+        row = extract_macro.extract_macro_index(source_unit(), source, "utf-8")
+        gate = row["gates"][0]
+        self.assertEqual(row["line_count"], 4)
+        self.assertEqual(gate["if_directive_line"], 2)
+        self.assertEqual(gate["branches"][0]["body_start_line"], 3)
+        self.assertEqual(gate["branches"][0]["body_end_line"], 3)
+        self.assertEqual(gate["endif_line"], 4)
+
     def test_multiline_condition_uses_backslash_continuation_only(self) -> None:
         source = b"#if defined(A) && \\\n    defined(B)\nint x;\n#endif\n"
         row = extract_macro.extract_macro_index(source_unit(), source, "utf-8")

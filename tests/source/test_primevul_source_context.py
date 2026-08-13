@@ -31,9 +31,120 @@ class PrimeVulSourceContextTests(unittest.TestCase):
         result = primevul_source_context.slice_match("x", "x", 2, 1)
         self.assertFalse(result[1])
 
+    def test_slice_accepts_leading_indentation_only_difference(self) -> None:
+        code = "int f() {\n                call();\n        }\n"
+        source = "head\nint f() {\n\t\tcall();\n\t}\ntail\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 2, 4),
+            ("leading_indentation_normalized", True),
+        )
+
+    def test_slice_normalizes_internal_token_whitespace_but_not_trailing_edges(self) -> None:
+        internal = primevul_source_context.slice_match(
+            "int f() {\n  return a + b;\n}",
+            "int f() {\n  return a  + b;\n}\n",
+            1,
+            3,
+        )
+        trailing = primevul_source_context.slice_match(
+            "int f() {\n  return 1;  \n}",
+            "int f() {\n  return 1;\n}\n",
+            1,
+            3,
+        )
+        self.assertEqual(internal[0], "lexical_whitespace_normalized")
+        self.assertEqual(trailing[0], "mismatch")
+
+    def test_slice_accepts_equal_tokens_with_internal_horizontal_whitespace_change(self) -> None:
+        code = "static int f(char *p) {\n\treturn (unsigned char) *p;\n}"
+        source = "static int f(char *p) {\n\treturn (unsigned char)*p;\n}\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 3),
+            ("lexical_whitespace_normalized", True),
+        )
+
+    def test_slice_rejects_whitespace_that_changes_token_boundaries(self) -> None:
+        result = primevul_source_context.slice_match(
+            "int f() {\n  int x;\n}",
+            "int f() {\n  intx;\n}\n",
+            1,
+            3,
+        )
+        self.assertEqual(result[0], "mismatch")
+
+    def test_slice_rejects_lexical_match_with_preprocessor_hash(self) -> None:
+        result = primevul_source_context.slice_match(
+            "#define F(x) (x)\nint x;",
+            "#define F (x) (x)\nint x;\n",
+            1,
+            2,
+        )
+        self.assertEqual(result[0], "mismatch")
+
+    def test_slice_rejects_whitespace_difference_inside_string_literal(self) -> None:
+        result = primevul_source_context.slice_match(
+            'const char *s = "a b";',
+            'const char *s = "ab";\n',
+            1,
+            1,
+        )
+        self.assertEqual(result[0], "mismatch")
+
+    def test_slice_accepts_blank_line_only_difference(self) -> None:
+        code = "int f() {\n  call();\n\n  return 0;\n}"
+        source = "int f() {\n  call();\n  return 0;\n}\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 4),
+            ("blank_line_normalized", True),
+        )
+
+    def test_slice_rejects_blank_line_normalization_with_preprocessor_directive(self) -> None:
+        code = "#if X\nint x;\n\n#endif"
+        source = "#if X\nint x;\n#endif\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 3)[0],
+            "mismatch",
+        )
+
+    def test_slice_rejects_blank_line_normalization_with_line_macro(self) -> None:
+        code = "int f() {\n\n  return __LINE__;\n}"
+        source = "int f() {\n  return __LINE__;\n}\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 3)[0],
+            "mismatch",
+        )
+
+    def test_slice_rejects_indent_change_in_line_splice_payload(self) -> None:
+        code = "#define X a " + "\\" + "\n  b\nint x;"
+        source = "#define X a " + "\\" + "\n\tb\nint x;\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 3)[0],
+            "mismatch",
+        )
+
+    def test_slice_rejects_raw_string_indentation_normalization(self) -> None:
+        code = 'const char *s = R"tag(first\n  second)tag";'
+        source = 'const char *s = R"tag(first\n\tsecond)tag";\n'
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 2)[0],
+            "mismatch",
+        )
+
     def test_unique_whole_file_location(self) -> None:
         result = primevul_source_context.locate_unique_in_file("a\nb", "x\na\nb\ny")
         self.assertEqual(result, ("exact_unique_in_file", 2, 3))
+
+    def test_form_feed_is_not_a_physical_line_boundary(self) -> None:
+        source = "banner\fform-feed whitespace\nint f() {\n  return 1;\n}\n"
+        code = "int f() {\n  return 1;\n}"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 2, 4),
+            ("exact", True),
+        )
+        self.assertEqual(
+            primevul_source_context.locate_unique_in_file(code, source),
+            ("exact_unique_in_file", 2, 4),
+        )
 
     def test_snippet_source_unit_id_is_sample_readable(self) -> None:
         sample_id = "primevul_123"
