@@ -19,6 +19,8 @@ ACCEPTED_SLICE_MATCHES = {
     "leading_indentation_normalized",
     "lexical_whitespace_normalized",
     "blank_line_normalized",
+    "token_stream_normalized",
+    "parser_context_literal_whitespace_recovery",
 }
 SOURCE_UNIT_HASH_PREFIX_LENGTH = 16
 
@@ -82,8 +84,7 @@ def leading_indentation_equivalent(code: str, source_slice: str) -> bool:
 
     # Raw-string contents can span physical lines without a line-splice marker,
     # so leading whitespace may be literal payload rather than indentation.
-    raw_string_marker = re.compile(r'(?:u8|u|U|L)?R"')
-    if raw_string_marker.search(code) or raw_string_marker.search(source_slice):
+    if contains_raw_string_literal(code) or contains_raw_string_literal(source_slice):
         return False
 
     saw_indentation_difference = False
@@ -129,6 +130,114 @@ def has_line_splice(value: str) -> bool:
     return any(is_line_splice_prefix(line) for line in split_physical_lines(value))
 
 
+def line_splices_are_token_stream_safe(value: str) -> bool:
+    """Allow only literal backslash-LF splices in block comments or #pragma.
+
+    General C phase-2 splicing remains fail-closed. The #pragma exception exists
+    only so an exact logical pragma can be carried as an anchored opaque
+    directive; pair-level equivalence still requires the pragma bytes to match.
+    """
+    normalized = normalize_newlines(value)
+    if not has_line_splice(normalized):
+        return True
+
+    state = "code"
+    index = 0
+    line_has_nonwhitespace = False
+    pragma_continuation = False
+    while index < len(normalized):
+        if normalized.startswith("??/\n", index):
+            return False
+        if normalized.startswith("\\\n", index):
+            if state == "block_comment" or pragma_continuation:
+                index += 2
+                if pragma_continuation:
+                    line_has_nonwhitespace = False
+                continue
+            return False
+
+        character = normalized[index]
+        if state == "code":
+            if character == "\n":
+                line_has_nonwhitespace = False
+                pragma_continuation = False
+                index += 1
+                continue
+            if character in " \t\f\v" and not line_has_nonwhitespace:
+                index += 1
+                continue
+            if not line_has_nonwhitespace and character == "#":
+                line_end = normalized.find("\n", index)
+                if line_end < 0:
+                    line_end = len(normalized)
+                first_line = normalized[index:line_end]
+                if re.match(r"#[ \t]*pragma(?:[ \t]|$)", first_line):
+                    pragma_continuation = first_line.endswith("\\")
+                    index = line_end
+                    line_has_nonwhitespace = True
+                    continue
+            if normalized.startswith("//", index):
+                state = "line_comment"
+                index += 2
+                line_has_nonwhitespace = True
+                continue
+            if normalized.startswith("/*", index):
+                state = "block_comment"
+                index += 2
+                line_has_nonwhitespace = True
+                continue
+            if character == '"':
+                state = "double_quote"
+            elif character == "'":
+                state = "single_quote"
+            line_has_nonwhitespace = True
+        elif state == "line_comment":
+            if character == "\n":
+                state = "code"
+                line_has_nonwhitespace = False
+                pragma_continuation = False
+        elif state == "block_comment":
+            if normalized.startswith("*/", index):
+                state = "code"
+                index += 2
+                continue
+        elif state in {"double_quote", "single_quote"}:
+            quote = '"' if state == "double_quote" else "'"
+            if character == "\\":
+                if index + 1 < len(normalized):
+                    index += 2
+                    continue
+            elif character == quote:
+                state = "code"
+            elif character == "\n":
+                return False
+        index += 1
+
+    for line in split_physical_lines(normalized):
+        if is_line_splice_prefix(line) and not line.endswith("\\"):
+            return False
+    return True
+
+
+def count_literal_line_splices(value: str) -> int:
+    return normalize_newlines(value).count("\\\n")
+
+
+def logical_directive_end(value: str, line_end: int) -> int:
+    """Return the exclusive end of a literal backslash-LF logical directive."""
+    end = line_end
+    while end < len(value) and end > 0 and value[end - 1] == "\\":
+        next_end = value.find("\n", end + 1)
+        if next_end < 0:
+            return len(value)
+        end = next_end
+    return end
+
+
+def phase2_normalize_block_comment_token(token: str) -> str:
+    return token.replace("\\\n", "")
+
+
 def scan_quoted_token(value: str, start: int, quote_index: int) -> tuple[str, int] | None:
     quote = value[quote_index]
     index = quote_index + 1
@@ -147,9 +256,75 @@ def scan_quoted_token(value: str, start: int, quote_index: int) -> tuple[str, in
     return None
 
 
-def preprocessing_tokens_without_horizontal_whitespace(value: str) -> list[str] | None:
+RAW_STRING_PREFIXES = ("u8R\"", "uR\"", "UR\"", "LR\"", "R\"")
+
+
+def is_identifier_character(character: str) -> bool:
+    return character.isalnum() or character in {"_", "$"}
+
+
+def raw_string_opening_at(value: str, start: int) -> bool:
+    if start > 0 and is_identifier_character(value[start - 1]):
+        return False
+    for prefix in RAW_STRING_PREFIXES:
+        if not value.startswith(prefix, start):
+            continue
+        delimiter_start = start + len(prefix)
+        delimiter_limit = min(len(value), delimiter_start + 17)
+        for index in range(delimiter_start, delimiter_limit):
+            character = value[index]
+            if character == "(":
+                return True
+            if character in " \t\v\f\n\r)\\":
+                return False
+        return False
+    return False
+
+
+def contains_raw_string_literal(value: str) -> bool:
     normalized = normalize_newlines(value)
-    if re.search(r'(?:u8|u|U|L)?R"', normalized):
+    index = 0
+    while index < len(normalized):
+        if normalized.startswith("//", index):
+            line_end = normalized.find("\n", index)
+            index = len(normalized) if line_end < 0 else line_end + 1
+            continue
+        if normalized.startswith("/*", index):
+            comment_end = normalized.find("*/", index + 2)
+            if comment_end < 0:
+                return False
+            index = comment_end + 2
+            continue
+        if raw_string_opening_at(normalized, index):
+            return True
+
+        quote_index: int | None = None
+        if normalized[index] in {'"', "'"}:
+            quote_index = index
+        else:
+            for prefix in ("u8", "u", "U", "L"):
+                candidate = index + len(prefix)
+                if normalized.startswith(prefix, index) and candidate < len(normalized):
+                    if normalized[candidate] in {'"', "'"}:
+                        quote_index = candidate
+                        break
+        if quote_index is not None:
+            quoted = scan_quoted_token(normalized, index, quote_index)
+            if quoted is not None:
+                _, index = quoted
+                continue
+        index += 1
+    return False
+
+
+def preprocessing_tokens_without_horizontal_whitespace(
+    value: str,
+    *,
+    comments_as_whitespace: bool = False,
+    allow_hash_tokens: bool = False,
+) -> list[str] | None:
+    normalized = normalize_newlines(value)
+    if contains_raw_string_literal(normalized):
         return None
     if has_line_splice(normalized):
         return None
@@ -170,7 +345,8 @@ def preprocessing_tokens_without_horizontal_whitespace(value: str) -> list[str] 
             end = normalized.find("\n", index)
             if end < 0:
                 end = len(normalized)
-            tokens.append(normalized[index:end])
+            if not comments_as_whitespace:
+                tokens.append(normalized[index:end])
             index = end
             continue
         if normalized.startswith("/*", index):
@@ -178,7 +354,8 @@ def preprocessing_tokens_without_horizontal_whitespace(value: str) -> list[str] 
             if end < 0:
                 return None
             end += 2
-            tokens.append(normalized[index:end])
+            if not comments_as_whitespace:
+                tokens.append(normalized[index:end])
             index = end
             continue
 
@@ -233,13 +410,17 @@ def preprocessing_tokens_without_horizontal_whitespace(value: str) -> list[str] 
             None,
         )
         if matched is not None:
-            if "#" in matched:
+            if "#" in matched and not allow_hash_tokens:
                 return None
             tokens.append(matched)
             index += len(matched)
             continue
         if character == "#":
-            return None
+            if not allow_hash_tokens:
+                return None
+            tokens.append(character)
+            index += 1
+            continue
 
         # Single-character punctuation/other bytes are preserved exactly. This is
         # intentionally fail-closed for token classes not modeled above.
@@ -284,7 +465,7 @@ def blank_line_equivalent(code: str, source_slice: str) -> bool:
         if any(is_line_splice_prefix(line) for line in lines):
             return True
         joined = "\n".join(lines)
-        if re.search(r'(?:u8|u|U|L)?R"', joined):
+        if contains_raw_string_literal(joined):
             return True
         if re.search(r'(?<![A-Za-z0-9_$])__LINE__(?![A-Za-z0-9_$])', joined):
             return True
@@ -296,6 +477,336 @@ def blank_line_equivalent(code: str, source_slice: str) -> bool:
     canonical_nonblank = [line for line in canonical_lines if line.strip(" \t") != ""]
     source_nonblank = [line for line in source_lines if line.strip(" \t") != ""]
     return canonical_nonblank == source_nonblank
+
+
+SAFE_REFLOW_DIRECTIVES = {"if", "ifdef", "ifndef", "elif", "else", "endif"}
+SEMANTIC_MACRO_DIRECTIVES = {"define", "undef"}
+OPAQUE_EXACT_REFLOW_DIRECTIVES = {"error", "pragma"}
+
+
+def normalize_comment_token_for_reflow(token: str) -> str:
+    """Drop horizontal comment trivia while preserving newlines/nonhorizontal bytes."""
+    return re.sub(r"[ \t]+", "", token)
+
+
+def macro_directive_signature(kind: str, payload: str) -> tuple[Any, ...] | None:
+    if re.search(r'(?<![A-Za-z0-9_$])__LINE__(?![A-Za-z0-9_$])', payload):
+        return None
+    if has_line_splice(payload) or contains_raw_string_literal(payload):
+        return None
+
+    if kind == "undef":
+        tokens = preprocessing_tokens_without_horizontal_whitespace(
+            payload, comments_as_whitespace=True
+        )
+        if tokens is None or len(tokens) != 1 or not re.fullmatch(r"[A-Za-z_$][A-Za-z0-9_$]*", tokens[0]):
+            return None
+        return ("undef", tokens[0])
+
+    if kind != "define":
+        return None
+    match = re.match(r"([A-Za-z_$][A-Za-z0-9_$]*)(.*)\Z", payload, re.S)
+    if match is None:
+        return None
+    name = match.group(1)
+    remainder = match.group(2)
+    function_like = remainder.startswith("(")
+    parameters: tuple[str, ...] = ()
+    if function_like:
+        close = remainder.find(")")
+        if close < 0:
+            return None
+        parameter_tokens = preprocessing_tokens_without_horizontal_whitespace(
+            remainder[1:close]
+        )
+        if parameter_tokens is None:
+            return None
+        for token in parameter_tokens:
+            if token not in {",", "..."} and not re.fullmatch(r"[A-Za-z_$][A-Za-z0-9_$]*", token):
+                return None
+        parameters = tuple(parameter_tokens)
+        replacement_text = remainder[close + 1 :]
+    else:
+        replacement_text = remainder
+
+    replacement_tokens = preprocessing_tokens_without_horizontal_whitespace(
+        replacement_text,
+        comments_as_whitespace=True,
+        allow_hash_tokens=True,
+    )
+    if replacement_tokens is None or "__LINE__" in replacement_tokens:
+        return None
+    if replacement_tokens and (replacement_tokens[0] == "##" or replacement_tokens[-1] == "##"):
+        return None
+    if "#" in replacement_tokens:
+        if not function_like:
+            return None
+        parameter_names = {
+            token for token in parameters
+            if re.fullmatch(r"[A-Za-z_$][A-Za-z0-9_$]*", token)
+        }
+        for index, token in enumerate(replacement_tokens):
+            if token == "#" and (
+                index + 1 >= len(replacement_tokens)
+                or replacement_tokens[index + 1] not in parameter_names
+            ):
+                return None
+    return ("define", name, function_like, parameters, tuple(replacement_tokens))
+
+
+def normalize_string_literal_horizontal_whitespace(token: str) -> str:
+    return re.sub(r"[ \t]+", "", token)
+
+
+def token_stream_signature(
+    value: str,
+    *,
+    normalize_string_literal_whitespace: bool = False,
+) -> tuple[
+    list[str],
+    list[tuple[str, tuple[str, ...]]],
+    list[tuple[Any, ...]],
+] | None:
+    normalized = normalize_newlines(value)
+    if contains_raw_string_literal(normalized):
+        return None
+    if has_line_splice(normalized) and not line_splices_are_token_stream_safe(normalized):
+        return None
+
+    tokens: list[str] = []
+    directives: list[tuple[str, tuple[str, ...]]] = []
+    anchored_directives: list[tuple[Any, ...]] = []
+    index = 0
+    line_has_nonwhitespace = False
+    physical_line = 1
+
+    while index < len(normalized):
+        character = normalized[index]
+        if character in " \t\f\v":
+            index += 1
+            continue
+        if character == "\n":
+            line_has_nonwhitespace = False
+            physical_line += 1
+            index += 1
+            continue
+
+        if normalized.startswith("//", index):
+            end = normalized.find("\n", index)
+            if end < 0:
+                end = len(normalized)
+            tokens.append(normalize_comment_token_for_reflow(normalized[index:end]))
+            index = end
+            continue
+        if normalized.startswith("/*", index):
+            end = normalized.find("*/", index + 2)
+            if end < 0:
+                return None
+            end += 2
+            comment_text = normalized[index:end]
+            tokens.append(
+                normalize_comment_token_for_reflow(
+                    phase2_normalize_block_comment_token(comment_text)
+                )
+            )
+            if "\n" in comment_text:
+                physical_line += comment_text.count("\n")
+                line_has_nonwhitespace = False
+            index = end
+            continue
+
+        if not line_has_nonwhitespace and character == "#":
+            line_end = normalized.find("\n", index)
+            if line_end < 0:
+                line_end = len(normalized)
+            first_line_text = normalized[index + 1 : line_end].strip(" \t")
+            match = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)?(?:[ \t]+(.*))?", first_line_text)
+            if match is None or not match.group(1):
+                return None
+            kind = match.group(1)
+
+            if kind == "pragma":
+                logical_end = logical_directive_end(normalized, line_end)
+                line_start = normalized.rfind("\n", 0, index) + 1
+                directive_text = normalized[line_start:logical_end]
+                if re.search(r'(?<![A-Za-z0-9_$])__LINE__(?![A-Za-z0-9_$])', directive_text):
+                    return None
+                anchored_directives.append(
+                    (len(tokens), len(directives), "pragma", directive_text)
+                )
+                physical_line += directive_text.count("\n")
+                index = logical_end
+                continue
+
+            if kind == "error":
+                line_start = normalized.rfind("\n", 0, index) + 1
+                directive_text = normalized[line_start:line_end]
+                anchored_directives.append(
+                    (len(tokens), len(directives), "error", directive_text)
+                )
+                index = line_end
+                continue
+
+            if kind in SEMANTIC_MACRO_DIRECTIVES:
+                payload = match.group(2) or ""
+                signature = macro_directive_signature(kind, payload)
+                if signature is None:
+                    return None
+                anchored_directives.append(
+                    (len(tokens), len(directives), *signature)
+                )
+                index = line_end
+                continue
+
+            if kind not in SAFE_REFLOW_DIRECTIVES:
+                return None
+            payload = match.group(2) or ""
+            payload_tokens = preprocessing_tokens_without_horizontal_whitespace(
+                payload, comments_as_whitespace=True
+            )
+            if payload_tokens is None or "\n" in payload_tokens:
+                return None
+            payload_tokens = [
+                f"__LINE__@{physical_line}" if token == "__LINE__" else token
+                for token in payload_tokens
+            ]
+            if kind in {"else", "endif"} and payload_tokens:
+                return None
+            directives.append((kind, tuple(payload_tokens)))
+            index = line_end
+            continue
+        if not line_has_nonwhitespace and (
+            normalized.startswith("%:", index) or normalized.startswith("??=", index)
+        ):
+            return None
+        if character == "#":
+            return None
+
+        quote_index: int | None = None
+        if character in {'"', "'"}:
+            quote_index = index
+        else:
+            for prefix in ("u8", "u", "U", "L"):
+                candidate = index + len(prefix)
+                if normalized.startswith(prefix, index) and candidate < len(normalized):
+                    if normalized[candidate] in {'"', "'"}:
+                        quote_index = candidate
+                        break
+        if quote_index is not None:
+            quoted = scan_quoted_token(normalized, index, quote_index)
+            if quoted is None:
+                return None
+            token, index = quoted
+            if normalized[quote_index] == '"' and normalize_string_literal_whitespace:
+                token = normalize_string_literal_horizontal_whitespace(token)
+            tokens.append(token)
+            line_has_nonwhitespace = True
+            continue
+
+        if character.isalpha() or character in {"_", "$"}:
+            end = index + 1
+            while end < len(normalized) and (
+                normalized[end].isalnum() or normalized[end] in {"_", "$"}
+            ):
+                end += 1
+            token = normalized[index:end]
+            if token == "__LINE__":
+                token = f"__LINE__@{physical_line}"
+            tokens.append(token)
+            line_has_nonwhitespace = True
+            index = end
+            continue
+
+        if character.isdigit() or (
+            character == "." and index + 1 < len(normalized) and normalized[index + 1].isdigit()
+        ):
+            end = index + 1
+            while end < len(normalized):
+                current = normalized[end]
+                previous = normalized[end - 1]
+                if current.isalnum() or current in {"_", ".", "'"}:
+                    end += 1
+                    continue
+                if current in {"+", "-"} and previous in {"e", "E", "p", "P"}:
+                    end += 1
+                    continue
+                break
+            tokens.append(normalized[index:end])
+            line_has_nonwhitespace = True
+            index = end
+            continue
+
+        matched = next(
+            (punctuator for punctuator in MULTI_CHAR_PUNCTUATORS if normalized.startswith(punctuator, index)),
+            None,
+        )
+        if matched is not None:
+            if "#" in matched:
+                return None
+            tokens.append(matched)
+            line_has_nonwhitespace = True
+            index += len(matched)
+            continue
+
+        tokens.append(character)
+        line_has_nonwhitespace = True
+        index += 1
+
+    return tokens, directives, anchored_directives
+
+
+def token_stream_pair_preconditions(code: str, source_slice: str) -> bool:
+    canonical_normalized = normalize_newlines(code)
+    source_normalized = normalize_newlines(source_slice)
+    canonical_has_splice = has_line_splice(canonical_normalized)
+    source_has_splice = has_line_splice(source_normalized)
+    if canonical_has_splice != source_has_splice:
+        return False
+    if canonical_has_splice and (
+        count_literal_line_splices(canonical_normalized)
+        != count_literal_line_splices(source_normalized)
+    ):
+        return False
+    return True
+
+
+def token_stream_equivalent(code: str, source_slice: str) -> bool:
+    if not token_stream_pair_preconditions(code, source_slice):
+        return False
+    canonical_signature = token_stream_signature(code)
+    source_signature = token_stream_signature(source_slice)
+    return (
+        canonical_signature is not None
+        and source_signature is not None
+        and canonical_signature == source_signature
+        and normalize_newlines(code) != normalize_newlines(source_slice)
+    )
+
+
+def parser_context_literal_whitespace_equivalent(code: str, source_slice: str) -> bool:
+    """Accept parser context when only ordinary-string horizontal bytes differ.
+
+    This does not assert source semantic equivalence; the sample context records
+    the divergence explicitly. Character/raw literals and all nonhorizontal bytes
+    remain exact.
+    """
+    if not token_stream_pair_preconditions(code, source_slice):
+        return False
+    canonical_strict = token_stream_signature(code)
+    source_strict = token_stream_signature(source_slice)
+    if canonical_strict is None or source_strict is None or canonical_strict == source_strict:
+        return False
+    canonical_relaxed = token_stream_signature(
+        code, normalize_string_literal_whitespace=True
+    )
+    source_relaxed = token_stream_signature(
+        source_slice, normalize_string_literal_whitespace=True
+    )
+    return (
+        canonical_relaxed is not None
+        and source_relaxed is not None
+        and canonical_relaxed == source_relaxed
+    )
 
 
 def slice_match(
@@ -330,6 +841,10 @@ def slice_match(
         return "lexical_whitespace_normalized", True
     if blank_line_equivalent(canonical_code, source_slice):
         return "blank_line_normalized", True
+    if token_stream_equivalent(canonical_code, source_slice):
+        return "token_stream_normalized", True
+    if parser_context_literal_whitespace_equivalent(canonical_code, source_slice):
+        return "parser_context_literal_whitespace_recovery", True
     if canonical_code.strip() and canonical_code.strip() in source_slice:
         return "canonical_contained_in_slice", True
     if source_slice.strip() and source_slice.strip() in canonical_code:
@@ -606,8 +1121,22 @@ def build(
             path_counts[path_resolution] += 1
             if drive_path not in file_cache:
                 raw_bytes = (file_root / drive_path).read_bytes()
-                source_text, encoding = decode_source(raw_bytes)
                 source_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+                expected_sha256 = tree_entry.get("sha256")
+                expected_size_bytes = tree_entry.get("size_bytes")
+                if (
+                    not isinstance(expected_sha256, str)
+                    or not isinstance(expected_size_bytes, int)
+                    or source_sha256 != expected_sha256
+                    or len(raw_bytes) != expected_size_bytes
+                ):
+                    raise ValueError(
+                        "file_contents integrity mismatch for "
+                        f"{drive_path}: expected size/sha256 "
+                        f"{expected_size_bytes}/{expected_sha256}, got "
+                        f"{len(raw_bytes)}/{source_sha256}"
+                    )
+                source_text, encoding = decode_source(raw_bytes)
                 file_cache[drive_path] = (source_text, encoding, source_sha256)
 
             source_text, encoding, source_sha256 = file_cache[drive_path]
@@ -687,6 +1216,14 @@ def build(
                         "declared_end_line": info.get("end_line"),
                         "slice_match": match,
                         "path_resolution": path_resolution,
+                        **(
+                            {
+                                "canonical_source_divergence": True,
+                                "divergence_class": "ordinary_string_horizontal_whitespace_only",
+                            }
+                            if match == "parser_context_literal_whitespace_recovery"
+                            else {}
+                        ),
                     }
                 )
                 counts["full_file"] += 1
@@ -730,18 +1267,28 @@ def build(
     )
 
     manifest = {
-        "schema_version": 8,
+        "schema_version": 16,
         "manifest_type": "source_context",
         "dataset": "primevul",
         "generator": {
             "path": "pipeline/source/primevul_source_context.py",
-            "version": 8,
+            "version": 16,
         },
         "policy": {
             "name": "primevul_source_context",
-            "version": 5,
+            "version": 13,
             "precedence": ["verified_full_file", "canonical_snippet"],
             "accepted_declared_slice_matches": sorted(ACCEPTED_SLICE_MATCHES),
+            "raw_file_integrity_contract": {
+                "tree_manifest_entry_size_bytes_must_match": True,
+                "tree_manifest_entry_sha256_must_match": True,
+                "mismatch_policy": "fail_closed_before_source_selection",
+            },
+            "raw_string_detection_contract": {
+                "detection": "lexical_prefix_at_token_boundary_with_valid_raw_delimiter_opening",
+                "ordinary_string_and_comment_contents_are_skipped": True,
+                "substring_R_quote_inside_ordinary_literal_is_not_raw_string": True,
+            },
             "leading_indentation_match_contract": {
                 "same_physical_line_count": True,
                 "normalization": "leading_spaces_and_tabs_only_per_line",
@@ -766,6 +1313,48 @@ def build(
                 "line_splices_rejected": True,
                 "raw_string_sources_rejected": True,
                 "line_macro___LINE___rejected": True,
+            },
+            "token_stream_match_contract": {
+                "normalization": "physical_line_reflow_and_whitespace_formatting_only",
+                "preprocessing_token_sequence_must_match": True,
+                "string_and_character_literals_compared_as_exact_tokens": True,
+                "comment_horizontal_whitespace_is_preprocessing_trivia": True,
+                "comment_newline_topology_and_nonhorizontal_bytes_must_match": True,
+                "safe_preprocessor_directives": sorted(SAFE_REFLOW_DIRECTIVES),
+                "semantic_macro_directives": sorted(SEMANTIC_MACRO_DIRECTIVES),
+                "macro_definition_signature": ["name", "function_like", "parameter_tokens", "replacement_preprocessing_tokens"],
+                "macro_hash_and_token_paste_tokens_preserved": True,
+                "macro_line_macro___LINE___rejected": True,
+                "opaque_exact_preprocessor_directives": sorted(OPAQUE_EXACT_REFLOW_DIRECTIVES),
+                "opaque_exact_directive_logical_text_must_match": True,
+                "opaque_directive_token_anchor_must_match": True,
+                "opaque_directive_safe_directive_anchor_must_match": True,
+                "preprocessor_directive_comments_are_whitespace": True,
+                "else_and_endif_allow_comment_only_trailing_text": True,
+                "else_and_endif_noncomment_payload_rejected": True,
+                "preprocessor_directive_sequence_and_payload_tokens_must_match": True,
+                "other_preprocessor_directives_rejected": True,
+                "line_splice_policy": "literal_backslash_LF_only_inside_block_comment_or_exact_pragma",
+                "block_comment_internal_splices_phase2_removed_before_comment_token_comparison": True,
+                "line_splice_presence_required_on_both_sides": True,
+                "literal_line_splice_count_must_match": True,
+                "pragma_logical_directive_with_splice_must_match_exactly": True,
+                "trigraph_whitespace_suffixed_and_other_splices_rejected": True,
+                "physical_line_coordinates_preserved_across_comment_internal_phase2_splice": True,
+                "raw_string_sources_rejected": True,
+                "line_macro___LINE___contract": "allowed_only_when_each_occurrence_preserves_relative_physical_line",
+                "line_macro___LINE___encoded_with_relative_physical_line_in_token_and_safe_directive_signatures": True,
+                "alternative_hash_tokens_rejected": True,
+            },
+            "parser_context_literal_whitespace_recovery_contract": {
+                "semantic_equivalence_claimed": False,
+                "ordinary_string_literals_only": True,
+                "horizontal_space_and_tab_bytes_only_may_differ": True,
+                "all_nonhorizontal_string_bytes_must_match": True,
+                "character_and_raw_literals_remain_exact_or_rejected": True,
+                "nonliteral_token_directive_and_line_sensitive_signatures_must_match": True,
+                "canonical_code_is_never_overwritten": True,
+                "sample_context_divergence_fields_required": True,
             },
             "whole_file_unique_localization": [
                 "exact_unique_in_file",

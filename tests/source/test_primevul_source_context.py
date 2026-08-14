@@ -39,7 +39,7 @@ class PrimeVulSourceContextTests(unittest.TestCase):
             ("leading_indentation_normalized", True),
         )
 
-    def test_slice_normalizes_internal_token_whitespace_but_not_trailing_edges(self) -> None:
+    def test_slice_normalizes_internal_token_whitespace_and_safe_trailing_formatting(self) -> None:
         internal = primevul_source_context.slice_match(
             "int f() {\n  return a + b;\n}",
             "int f() {\n  return a  + b;\n}\n",
@@ -53,7 +53,7 @@ class PrimeVulSourceContextTests(unittest.TestCase):
             3,
         )
         self.assertEqual(internal[0], "lexical_whitespace_normalized")
-        self.assertEqual(trailing[0], "mismatch")
+        self.assertEqual(trailing[0], "token_stream_normalized")
 
     def test_slice_accepts_equal_tokens_with_internal_horizontal_whitespace_change(self) -> None:
         code = "static int f(char *p) {\n\treturn (unsigned char) *p;\n}"
@@ -81,10 +81,28 @@ class PrimeVulSourceContextTests(unittest.TestCase):
         )
         self.assertEqual(result[0], "mismatch")
 
-    def test_slice_rejects_whitespace_difference_inside_string_literal(self) -> None:
+    def test_slice_recovers_parser_context_for_horizontal_whitespace_only_string_difference(self) -> None:
         result = primevul_source_context.slice_match(
             'const char *s = "a b";',
             'const char *s = "ab";\n',
+            1,
+            1,
+        )
+        self.assertEqual(result[0], "parser_context_literal_whitespace_recovery")
+
+    def test_slice_rejects_nonhorizontal_string_literal_difference(self) -> None:
+        result = primevul_source_context.slice_match(
+            'const char *s = "%s value";',
+            'const char *s = "%d value";\n',
+            1,
+            1,
+        )
+        self.assertEqual(result[0], "mismatch")
+
+    def test_slice_rejects_horizontal_whitespace_difference_inside_char_literal(self) -> None:
+        result = primevul_source_context.slice_match(
+            "int c = ' ';",
+            "int c = '\t';\n",
             1,
             1,
         )
@@ -98,11 +116,66 @@ class PrimeVulSourceContextTests(unittest.TestCase):
             ("blank_line_normalized", True),
         )
 
-    def test_slice_rejects_blank_line_normalization_with_preprocessor_directive(self) -> None:
+    def test_slice_allows_safe_conditional_directives_under_token_reflow(self) -> None:
         code = "#if X\nint x;\n\n#endif"
         source = "#if X\nint x;\n#endif\n"
         self.assertEqual(
             primevul_source_context.slice_match(code, source, 1, 3)[0],
+            "token_stream_normalized",
+        )
+
+    def test_slice_accepts_safe_endif_with_trailing_comment_under_reflow(self) -> None:
+        code = (
+            "int f() {\n"
+            "#ifdef CONFIG_X\n"
+            "  use_x();\n"
+            "#endif\t/* CONFIG_X */\n"
+            "  return 0;\n"
+            "}"
+        )
+        source = (
+            "int f() {\n"
+            "#ifdef CONFIG_X\n"
+            "    use_x();\n"
+            "#endif /* formatting comment may differ */\n"
+            "\n"
+            "    return 0;\n"
+            "}\n"
+        )
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 7),
+            ("token_stream_normalized", True),
+        )
+
+    def test_slice_rejects_safe_endif_with_noncomment_payload(self) -> None:
+        code = "#ifdef X\nint x;\n#endif /* X */"
+        source = "#ifdef X\nint x;\n#endif junk /* X */\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 3)[0],
+            "mismatch",
+        )
+
+    def test_slice_accepts_token_reflow_when_line_macro_in_conditional_keeps_line(self) -> None:
+        code = "#if __LINE__ > 1\nint x;\n#endif"
+        source = "#if __LINE__ > 1\n\nint x;\n#endif\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 4),
+            ("token_stream_normalized", True),
+        )
+
+    def test_slice_rejects_token_reflow_when_line_macro_in_conditional_moves_line(self) -> None:
+        code = "int x;\n#if __LINE__ > 1\nuse();\n#endif"
+        source = "int x;\n\n#if __LINE__ > 1\nuse();\n#endif\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 5)[0],
+            "mismatch",
+        )
+
+    def test_slice_rejects_token_reflow_with_line_directive(self) -> None:
+        code = "#line 100\nint f() {\n  return 1;\n}"
+        source = "#line 100\nint f() { return 1; }\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 2)[0],
             "mismatch",
         )
 
@@ -114,12 +187,363 @@ class PrimeVulSourceContextTests(unittest.TestCase):
             "mismatch",
         )
 
+    def test_slice_accepts_token_equivalent_reflow_with_safe_conditionals(self) -> None:
+        code = (
+            "int f(int a,\n"
+            "      int b)\n"
+            "{\n"
+            "  if (a)\n"
+            "  {\n"
+            "#ifdef DEBUG\n"
+            "    log(a);\n"
+            "#endif\n"
+            "    return a + b;\n"
+            "  }\n"
+            "}"
+        )
+        source = (
+            "int f(int a, int b) {\n"
+            "    if(a) {\n"
+            "#ifdef DEBUG\n"
+            "        log(a);\n"
+            "#endif\n"
+            "        return a+b;\n"
+            "    }\n"
+            "}\n"
+        )
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 8),
+            ("token_stream_normalized", True),
+        )
+
+    def test_slice_accepts_token_reflow_with_exact_define_and_undef(self) -> None:
+        code = (
+            "int f() {\n"
+            "#define F(T) x ## T\n"
+            "  use(F(1));\n"
+            "#undef F\n"
+            "  return 0;\n"
+            "}"
+        )
+        source = (
+            "int f() { #define_not_a_directive();\n"
+            "#define F(T) x ## T\n"
+            "use(F(1));\n"
+            "#undef F\n"
+            "\n"
+            "return 0; }\n"
+        )
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 6),
+            ("mismatch", True),
+        )
+
+        source = (
+            "int f() {\n"
+            "#define F(T) x ## T\n"
+            "use(F(1));\n"
+            "#undef F\n"
+            "\n"
+            "return 0; }\n"
+        )
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 6),
+            ("token_stream_normalized", True),
+        )
+
+    def test_slice_accepts_semantically_equal_define_formatting(self) -> None:
+        code = (
+            "int f() {\n"
+            "#define V1(a,b,c) STR(#a) ## c\n"
+            "  return V1(x,y,z);\n"
+            "}"
+        )
+        source = (
+            "int f() {\n"
+            "# define V1(a, b, c) STR(#a)##c\n"
+            "return V1(x,y,z); }\n"
+        )
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 3),
+            ("token_stream_normalized", True),
+        )
+
+    def test_slice_rejects_define_object_function_classification_change(self) -> None:
+        code = "int f() {\n#define F(x) (x)\nreturn F(1);\n}"
+        source = "int f() {\n#define F (x) (x)\nreturn F(1); }\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 3)[0],
+            "mismatch",
+        )
+
+    def test_slice_accepts_exact_error_directive_at_same_anchor(self) -> None:
+        code = "#ifdef X\n#error unsupported\n#endif\n/* FALLTHROUGH */\nint x;"
+        source = "#ifdef X\n#error unsupported\n#endif\n/* FALL THROUGH */ int x;\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 4)[0],
+            "token_stream_normalized",
+        )
+
+    def test_slice_rejects_changed_error_directive(self) -> None:
+        code = "#ifdef X\n#error unsupported\n#endif\nint x;"
+        source = "#ifdef X\n#error different\n#endif\nint x;\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 4)[0],
+            "mismatch",
+        )
+
+    def test_slice_accepts_exact_multiline_pragma_at_same_anchor(self) -> None:
+        code = (
+            "#if X\n"
+            "#pragma omp parallel for schedule(static) \\\n"
+            "  shared(x)\n"
+            "for (int i = 0; i < n; i++) use(i);\n"
+            "#endif"
+        )
+        source = (
+            "#if X\n"
+            "#pragma omp parallel for schedule(static) \\\n"
+            "  shared(x)\n"
+            "for(int i=0;i<n;i++) use(i);\n"
+            "#endif\n"
+        )
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 5),
+            ("token_stream_normalized", True),
+        )
+
+    def test_slice_rejects_changed_multiline_pragma(self) -> None:
+        code = (
+            "#if X\n"
+            "#pragma omp parallel for schedule(static) \\\n"
+            "  shared(x)\n"
+            "int x;\n"
+            "#endif"
+        )
+        source = (
+            "#if X\n"
+            "#pragma omp parallel for schedule(dynamic) \\\n"
+            "  shared(x)\n"
+            "int x;\n"
+            "#endif\n"
+        )
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 5)[0],
+            "mismatch",
+        )
+
+    def test_slice_rejects_token_reflow_when_define_text_changes(self) -> None:
+        code = "int f() {\n#define F(T) x ## T\n  return F(1);\n}"
+        source = "int f() {\n#define F(T) y ## T\n  return F(1); }\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 3)[0],
+            "mismatch",
+        )
+
+    def test_slice_rejects_token_reflow_when_exact_define_moves_across_code(self) -> None:
+        code = "int f() {\n#define F 1\n  use();\n  return F;\n}"
+        source = "int f() { use();\n#define F 1\n  return F; }\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 3)[0],
+            "mismatch",
+        )
+
+    def test_slice_rejects_exact_define_with_line_macro_under_reflow(self) -> None:
+        code = "int f() {\n#define F __LINE__\n  return F;\n}"
+        source = "int f() {\n#define F __LINE__\n  return F; }\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 3)[0],
+            "mismatch",
+        )
+
+    def test_slice_accepts_token_reflow_after_line_macro_when_line_is_preserved(self) -> None:
+        code = "int f() {\n  int x = __LINE__;\n  use(x);\n  return 0;\n}"
+        source = "int f() {\n  int x = __LINE__;\n\n  use(x); return 0; }\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 4),
+            ("token_stream_normalized", True),
+        )
+
+    def test_slice_rejects_token_reflow_when_line_macro_moves_line(self) -> None:
+        code = "int f() {\n  return __LINE__;\n}"
+        source = "int f() { return __LINE__; }\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 1)[0],
+            "mismatch",
+        )
+
+    def test_slice_accepts_token_reflow_with_block_comment_indentation_only_change(self) -> None:
+        code = "int f() {\n  /*\n \t * note\n \t */\n \treturn 1;\n }"
+        source = "int f() {\n\t/*\n\t * note\n\t */\n\treturn 1;\n\n}\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 7),
+            ("token_stream_normalized", True),
+        )
+
+    def test_slice_accepts_horizontal_whitespace_only_block_comment_change(self) -> None:
+        code = "int f() {\n  /* a b */\n  return 1;\n}"
+        source = "int f() { /* ab */ return 1; }\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 1)[0],
+            "token_stream_normalized",
+        )
+
+    def test_slice_rejects_token_reflow_when_block_comment_nonhorizontal_content_changes(self) -> None:
+        code = "int f() {\n  /* a b */\n  return 1;\n}"
+        source = "int f() { /* a c */ return 1; }\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 1)[0],
+            "mismatch",
+        )
+
+    def test_slice_accepts_horizontal_whitespace_only_line_comment_change(self) -> None:
+        code = "int f() {\n  // just return\n  return 1;\n}"
+        source = "int f() { //just return\n  return 1; }\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 2)[0],
+            "token_stream_normalized",
+        )
+
+    def test_slice_rejects_token_reflow_when_comment_nonhorizontal_content_changes(self) -> None:
+        code = "int f() {\n  // one\n  return 1;\n}"
+        source = "int f() { // two\n  return 1; }\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 2)[0],
+            "mismatch",
+        )
+
     def test_slice_rejects_indent_change_in_line_splice_payload(self) -> None:
         code = "#define X a " + "\\" + "\n  b\nint x;"
         source = "#define X a " + "\\" + "\n\tb\nint x;\n"
         self.assertEqual(
             primevul_source_context.slice_match(code, source, 1, 3)[0],
             "mismatch",
+        )
+
+    def test_slice_accepts_reflow_with_exact_block_comment_internal_splice(self) -> None:
+        code = (
+            "int f() {\n"
+            "  /* tree\n"
+            "   * root \\\n"
+            "   * leaf\n"
+            "   */\n"
+            "  return 1;\n"
+            "}"
+        )
+        source = (
+            "int f() {\n"
+            "  /* tree\n"
+            "   * root \\\n"
+            "   * leaf\n"
+            "   */\n"
+            "\n"
+            "  return 1; }\n"
+        )
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 7),
+            ("token_stream_normalized", True),
+        )
+
+    def test_slice_rejects_reflow_with_code_line_splice(self) -> None:
+        code = "int f() {\n  int x = 1 + \\\n    2;\n  return x;\n}"
+        source = "int f() { int x = 1 + \\\n  2; return x; }\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 2)[0],
+            "mismatch",
+        )
+
+    def test_slice_rejects_one_sided_block_comment_internal_splice(self) -> None:
+        code = (
+            "int f() {\n"
+            "  /* tree root \\\n"
+            "     leaf */\n"
+            "  return 1;\n"
+            "}"
+        )
+        source = "int f() { /* tree root      leaf */ return 1; }\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 1)[0],
+            "mismatch",
+        )
+
+    def test_slice_rejects_reflow_with_line_comment_splice(self) -> None:
+        code = "int f() {\n  // note \\\n  continued\n  return 1;\n}"
+        source = "int f() { // note \\\ncontinued\nreturn 1; }\n"
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 3)[0],
+            "mismatch",
+        )
+
+    def test_slice_preserves_line_macro_coordinate_after_comment_internal_splice(self) -> None:
+        code = (
+            "int f() {\n"
+            "  /* tree\n"
+            "   * root \\\n"
+            "   * leaf */\n"
+            "  int x = __LINE__;\n"
+            "  return x;\n"
+            "}"
+        )
+        source = (
+            "int f() {\n"
+            "  /* tree\n"
+            "   * root \\\n"
+            "   * leaf */\n"
+            "  int x = __LINE__;\n"
+            "  return x; }\n"
+        )
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 6),
+            ("token_stream_normalized", True),
+        )
+
+    def test_slice_rejects_when_line_macro_moves_after_comment_internal_splice(self) -> None:
+        code = (
+            "int f() {\n"
+            "  /* tree\n"
+            "   * root \\\n"
+            "   * leaf */\n"
+            "  int x = __LINE__;\n"
+            "  return x;\n"
+            "}"
+        )
+        source = (
+            "int f() {\n"
+            "  /* tree\n"
+            "   * root \\\n"
+            "   * leaf */\n"
+            "\n"
+            "  int x = __LINE__; return x; }\n"
+        )
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 6)[0],
+            "mismatch",
+        )
+
+    def test_raw_string_detector_ignores_R_quote_inside_ordinary_string(self) -> None:
+        code = 'snprintf(buf, sizeof(buf), "%pMR", addr);'
+        self.assertFalse(primevul_source_context.contains_raw_string_literal(code))
+        self.assertFalse(
+            primevul_source_context.contains_raw_string_literal(
+                'const char *s = "text R\\"( still ordinary"; /* R\"tag( comment */'
+            )
+        )
+
+    def test_slice_accepts_percent_pMR_formatting_reflow(self) -> None:
+        code = (
+            'int f() {\n'
+            ' \tsnprintf(buf, sizeof(buf), "%pMR",\n'
+            ' \t\t addr);\n'
+            ' }\n'
+        )
+        source = (
+            'int f() { snprintf(buf, sizeof(buf), "%pMR",\n'
+            '\taddr);\n'
+            '}\n'
+        )
+        self.assertEqual(
+            primevul_source_context.slice_match(code, source, 1, 3),
+            ("token_stream_normalized", True),
         )
 
     def test_slice_rejects_raw_string_indentation_normalization(self) -> None:
@@ -263,6 +687,16 @@ class PrimeVulSourceContextTests(unittest.TestCase):
                 )
             )
             self.assertRegex(units[0]["source_unit_id"], r"^file_primevul_[0-9a-f]{16}$")
+
+            (file_root / "actual" / "123.txt").write_bytes(source_bytes + b"drift")
+            with self.assertRaisesRegex(ValueError, "file_contents integrity mismatch"):
+                primevul_source_context.build(
+                    canonical_dir,
+                    v01_dir,
+                    file_root,
+                    tree_manifest_path,
+                    root / "out_drift",
+                )
 
 
 if __name__ == "__main__":
