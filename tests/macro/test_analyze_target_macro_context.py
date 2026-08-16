@@ -108,12 +108,12 @@ class TargetMacroContextAuditTests(unittest.TestCase):
         self.assertEqual(first["relevant_gate_count"], 2)
         self.assertEqual(
             [gate["relation"] for gate in first["gates"]],
-            ["controls_target_inclusion", "internal_to_target"],
+            ["controls_relevance_span_inclusion", "internal_to_relevance_span"],
         )
         self.assertEqual(first["target_relevant_symbols"], ["FEATURE", "INNER"])
 
         second_gate = by_id["primevul_2"]["gates"][0]
-        self.assertEqual(second_gate["relation"], "controls_target_inclusion")
+        self.assertEqual(second_gate["relation"], "controls_relevance_span_inclusion")
         self.assertEqual(second_gate["target_branch_indexes"], [1])
         self.assertEqual(second_gate["relevant_condition_branch_indexes"], [0])
         self.assertEqual(second_gate["symbols"], ["FEATURE"])
@@ -122,23 +122,108 @@ class TargetMacroContextAuditTests(unittest.TestCase):
         symbol_map = {row["symbol"]: row for row in symbols}
         self.assertEqual(symbol_map["FEATURE"]["relevant_sample_support"], 2)
         self.assertEqual(symbol_map["INNER"]["relevant_sample_support"], 1)
-        self.assertEqual(summary["counts"]["incompatible_target_branch_gate_pairs"], 1)
-        self.assertEqual(summary["counts"]["incompatible_target_branch_source_units"], 1)
-        self.assertEqual(summary["counts"]["incompatible_target_branch_samples"], 2)
+        self.assertEqual(summary["counts"]["incompatible_relevance_branch_gate_pairs"], 1)
+        self.assertEqual(summary["counts"]["incompatible_relevance_branch_source_units"], 1)
+        self.assertEqual(summary["counts"]["incompatible_relevance_branch_samples"], 2)
         self.assertEqual(len(ambiguous), 1)
-        self.assertIn("incompatible_target_branches", ambiguous[0]["reasons"])
+        self.assertIn("incompatible_relevance_branches", ambiguous[0]["reasons"])
         required = ambiguous[0]["incompatible_gates"][0]["required_branches"]
         self.assertEqual([row["branch_index"] for row in required], [0, 1])
 
-    def test_partial_overlap_is_explicitly_ambiguous(self) -> None:
+    def test_tail_boundary_crossing_is_provisional_evidence(self) -> None:
         contexts = [full_context("primevul_1", 9, 12)]
         summary, samples, _, ambiguous = analyze_target_macro_context.analyze(
             contexts, [macro_row()]
         )
-        self.assertEqual(samples[0]["gates"][0]["relation"], "partial_overlap")
-        self.assertEqual(summary["counts"]["samples"]["with_partial_overlap"], 1)
+        gate = samples[0]["gates"][0]
+        self.assertEqual(gate["relation"], "boundary_crossing")
+        self.assertEqual(gate["boundary_crossing_kind"], "tail_boundary_crossing")
+        self.assertEqual(samples[0]["boundary_evidence_class"], "tail_boundary_crossing")
+        self.assertEqual(summary["counts"]["samples"]["with_boundary_crossing"], 1)
+        self.assertEqual(
+            summary["counts"]["boundary_crossing_gate_sample_pairs_by_kind"],
+            {"tail_boundary_crossing": 1},
+        )
+        self.assertNotIn("boundary_crossing_gate_pairs_by_kind", summary["counts"])
+        self.assertEqual(summary["counts"]["boundary_crossing_source_units"], 1)
+        self.assertEqual(summary["counts"]["malformed_overlap_source_units"], 0)
         self.assertEqual(len(ambiguous), 1)
-        self.assertIn("target_gate_partial_overlap", ambiguous[0]["reasons"])
+        self.assertIn("relevance_span_boundary_crossing", ambiguous[0]["reasons"])
+        self.assertEqual(ambiguous[0]["boundary_crossing_sample_ids"], ["primevul_1"])
+        self.assertEqual(ambiguous[0]["malformed_overlap_sample_ids"], [])
+
+    def test_head_and_branch_fragment_boundary_kinds(self) -> None:
+        head = analyze_target_macro_context.classify_gate(macro_row()["gates"][0], 15, 35)
+        self.assertIsNotNone(head)
+        assert head is not None
+        self.assertEqual(head["relation"], "boundary_crossing")
+        self.assertEqual(head["boundary_crossing_kind"], "head_boundary_crossing")
+
+        fragment = analyze_target_macro_context.classify_gate(macro_row()["gates"][0], 18, 24)
+        self.assertIsNotNone(fragment)
+        assert fragment is not None
+        self.assertEqual(fragment["relation"], "boundary_crossing")
+        self.assertEqual(fragment["boundary_crossing_kind"], "branch_fragment_inside_gate")
+
+    def test_sample_with_head_and_tail_crossings_gets_combined_class(self) -> None:
+        row = macro_row()
+        row["gates"] = [
+            {
+                "gate_id": 1,
+                "parent_gate_id": None,
+                "depth": 0,
+                "if_directive_line": 5,
+                "endif_line": 12,
+                "branches": [condition_branch(0, "if", 6, 11, "A", ["A"])],
+            },
+            {
+                "gate_id": 2,
+                "parent_gate_id": None,
+                "depth": 0,
+                "if_directive_line": 20,
+                "endif_line": 30,
+                "branches": [condition_branch(0, "if", 21, 29, "B", ["B"])],
+            },
+        ]
+        summary, samples, _, _ = analyze_target_macro_context.analyze(
+            [full_context("primevul_1", 10, 25)], [row]
+        )
+        self.assertEqual(
+            samples[0]["boundary_crossing_kinds"],
+            ["head_boundary_crossing", "tail_boundary_crossing"],
+        )
+        self.assertEqual(
+            samples[0]["boundary_evidence_class"], "head_and_tail_boundary_crossing"
+        )
+        self.assertEqual(
+            summary["counts"]["boundary_crossing_samples_by_class"],
+            {"head_and_tail_boundary_crossing": 1},
+        )
+
+    def test_malformed_overlap_is_not_counted_as_boundary_crossing(self) -> None:
+        row = macro_row()
+        row["structure_status"] = "malformed"
+        row["structure_errors"] = [{"kind": "unclosed_gate", "line": 9, "gate_id": 1}]
+        row["gates"] = [
+            {
+                "gate_id": 1,
+                "parent_gate_id": None,
+                "depth": 0,
+                "if_directive_line": 9,
+                "endif_line": None,
+                "branches": [condition_branch(0, "if", 10, 60, "FEATURE", ["FEATURE"])],
+            }
+        ]
+        summary, samples, _, ambiguous = analyze_target_macro_context.analyze(
+            [full_context("primevul_1", 12, 18)], [row]
+        )
+        self.assertEqual(samples[0]["gates"][0]["relation"], "malformed_overlap")
+        self.assertIsNone(samples[0]["boundary_evidence_class"])
+        self.assertEqual(summary["counts"]["boundary_crossing_source_units"], 0)
+        self.assertEqual(summary["counts"]["malformed_overlap_source_units"], 1)
+        self.assertNotIn("relevance_span_boundary_crossing", ambiguous[0]["reasons"])
+        self.assertEqual(ambiguous[0]["boundary_crossing_sample_ids"], [])
+        self.assertEqual(ambiguous[0]["malformed_overlap_sample_ids"], ["primevul_1"])
 
     def test_canonical_snippet_uses_entire_source_as_relevance_span(self) -> None:
         row = macro_row("snippet_primevul_9")
@@ -156,7 +241,7 @@ class TargetMacroContextAuditTests(unittest.TestCase):
         )
         self.assertEqual(
             {gate["relation"] for gate in samples[0]["gates"]},
-            {"internal_to_target"},
+            {"internal_to_relevance_span"},
         )
 
     def test_missing_verified_span_fails_closed(self) -> None:

@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Any, Iterable
 
 AUDIT_NAME = "target_macro_context_audit"
-AUDIT_VERSION = 1
-SCHEMA_VERSION = 1
+AUDIT_VERSION = 2
+SCHEMA_VERSION = 2
 
 
 def sha256_file(path: Path) -> str:
@@ -69,7 +69,35 @@ def branch_relation(
         return "branch_contains_span"
     if span_start <= body_start and body_end <= span_end:
         return "span_contains_branch"
-    return "partial_overlap"
+    return "boundary_crossing"
+
+
+def classify_boundary_crossing_kind(
+    gate_start: int,
+    gate_end: int,
+    span_start: int,
+    span_end: int,
+) -> str:
+    if span_start <= gate_start and span_end < gate_end:
+        return "tail_boundary_crossing"
+    if gate_start < span_start and gate_end <= span_end:
+        return "head_boundary_crossing"
+    if gate_start < span_start and span_end < gate_end:
+        return "branch_fragment_inside_gate"
+    raise ValueError(
+        "boundary crossing does not match a supported positional topology: "
+        f"span={span_start}..{span_end}, gate={gate_start}..{gate_end}"
+    )
+
+
+def summarize_boundary_evidence(kinds: set[str]) -> str | None:
+    if not kinds:
+        return None
+    if kinds == {"head_boundary_crossing", "tail_boundary_crossing"}:
+        return "head_and_tail_boundary_crossing"
+    if len(kinds) == 1:
+        return next(iter(kinds))
+    raise ValueError(f"unsupported mixed boundary evidence kinds: {sorted(kinds)}")
 
 
 def classify_gate(
@@ -114,22 +142,22 @@ def classify_gate(
                 if row["relation"] == "branch_contains_span"
             ]
             if len(containing) == 1:
-                relation = "controls_target_inclusion"
+                relation = "controls_relevance_span_inclusion"
                 target_branch_indexes = containing
             else:
-                relation = "partial_overlap"
+                relation = "boundary_crossing"
                 target_branch_indexes = overlapping
         elif span_start <= gate_start and gate_end <= span_end:
-            relation = "internal_to_target"
+            relation = "internal_to_relevance_span"
             target_branch_indexes = overlapping
         else:
-            relation = "partial_overlap"
+            relation = "boundary_crossing"
             target_branch_indexes = overlapping
     else:
         relation = "malformed_overlap"
         target_branch_indexes = overlapping
 
-    if relation == "controls_target_inclusion":
+    if relation == "controls_relevance_span_inclusion":
         target_branch_index = target_branch_indexes[0]
         condition_branches = [
             branch
@@ -164,6 +192,14 @@ def classify_gate(
             }
         )
 
+    boundary_crossing_kind = None
+    if relation == "boundary_crossing":
+        if not isinstance(gate_end, int):
+            raise ValueError("boundary crossing requires a verified gate end")
+        boundary_crossing_kind = classify_boundary_crossing_kind(
+            gate_start, gate_end, span_start, span_end
+        )
+
     return {
         "gate_id": gate["gate_id"],
         "parent_gate_id": gate["parent_gate_id"],
@@ -171,6 +207,7 @@ def classify_gate(
         "gate_start_line": gate_start,
         "gate_end_line": gate_end,
         "relation": relation,
+        "boundary_crossing_kind": boundary_crossing_kind,
         "overlapping_branch_indexes": overlapping,
         "target_branch_indexes": target_branch_indexes,
         "relevant_condition_branch_indexes": [row["branch_index"] for row in conditions],
@@ -244,10 +281,13 @@ def analyze(
     sample_counts: Counter[str] = Counter()
     sample_mode_counts: dict[str, Counter[str]] = defaultdict(Counter)
     gate_relation_counts: Counter[str] = Counter()
+    boundary_crossing_gate_counts: Counter[str] = Counter()
+    boundary_evidence_sample_counts: Counter[str] = Counter()
     relevant_condition_occurrences = 0
 
     source_unit_samples: dict[str, set[str]] = defaultdict(set)
-    partial_samples_by_unit: dict[str, set[str]] = defaultdict(set)
+    boundary_crossing_samples_by_unit: dict[str, set[str]] = defaultdict(set)
+    malformed_overlap_samples_by_unit: dict[str, set[str]] = defaultdict(set)
     required_branches: dict[str, dict[int, dict[int, set[str]]]] = defaultdict(
         lambda: defaultdict(lambda: defaultdict(set))
     )
@@ -291,6 +331,7 @@ def analyze(
         sample_defined_symbols: set[str] = set()
         sample_value_identifiers: set[str] = set()
         relations: set[str] = set()
+        boundary_crossing_kinds: set[str] = set()
 
         for gate in macro_row["gates"]:
             gate_record = classify_gate(gate, span_start, span_end)
@@ -300,9 +341,16 @@ def analyze(
             relation = gate_record["relation"]
             relations.add(relation)
             gate_relation_counts[relation] += 1
-            if relation in {"partial_overlap", "malformed_overlap"}:
-                partial_samples_by_unit[source_unit_id].add(sample_id)
-            if relation == "controls_target_inclusion" and len(gate_record["target_branch_indexes"]) == 1:
+            if relation == "boundary_crossing":
+                boundary_crossing_samples_by_unit[source_unit_id].add(sample_id)
+                boundary_kind = gate_record["boundary_crossing_kind"]
+                if not isinstance(boundary_kind, str):
+                    raise ValueError(f"missing boundary crossing kind for sample {sample_id}")
+                boundary_crossing_kinds.add(boundary_kind)
+                boundary_crossing_gate_counts[boundary_kind] += 1
+            elif relation == "malformed_overlap":
+                malformed_overlap_samples_by_unit[source_unit_id].add(sample_id)
+            if relation == "controls_relevance_span_inclusion" and len(gate_record["target_branch_indexes"]) == 1:
                 required_branches[source_unit_id][gate["gate_id"]][
                     gate_record["target_branch_indexes"][0]
                 ].add(sample_id)
@@ -330,6 +378,9 @@ def analyze(
                         state["value_role_samples"].add(sample_id)
 
         relevant_gates.sort(key=lambda row: (row["gate_start_line"], row["depth"], row["gate_id"]))
+        boundary_evidence_class = summarize_boundary_evidence(boundary_crossing_kinds)
+        if boundary_evidence_class is not None:
+            boundary_evidence_sample_counts[boundary_evidence_class] += 1
         sample_row = {
             "sample_id": sample_id,
             "source_unit_id": source_unit_id,
@@ -343,6 +394,8 @@ def analyze(
             "macro_structure_status": macro_row["structure_status"],
             "relevant_gate_count": len(relevant_gates),
             "relevant_gate_relations": sorted(relations),
+            "boundary_crossing_kinds": sorted(boundary_crossing_kinds),
+            "boundary_evidence_class": boundary_evidence_class,
             "target_relevant_symbols": sorted(sample_symbols),
             "target_relevant_defined_symbols": sorted(sample_defined_symbols),
             "target_relevant_value_identifiers": sorted(sample_value_identifiers),
@@ -409,12 +462,16 @@ def analyze(
         reasons: list[str] = []
         if macro_row["structure_status"] != "valid":
             reasons.append("malformed_preprocessor_structure")
-        partial_sample_ids = sorted(
-            partial_samples_by_unit.get(source_unit_id, set()),
+        boundary_crossing_sample_ids = sorted(
+            boundary_crossing_samples_by_unit.get(source_unit_id, set()),
             key=lambda value: int(value.removeprefix("primevul_")),
         )
-        if partial_sample_ids:
-            reasons.append("target_gate_partial_overlap")
+        malformed_overlap_sample_ids = sorted(
+            malformed_overlap_samples_by_unit.get(source_unit_id, set()),
+            key=lambda value: int(value.removeprefix("primevul_")),
+        )
+        if boundary_crossing_sample_ids:
+            reasons.append("relevance_span_boundary_crossing")
 
         incompatible_gates: list[dict[str, Any]] = []
         for gate_id, branch_map in sorted(required_branches.get(source_unit_id, {}).items()):
@@ -441,7 +498,7 @@ def analyze(
                 }
             )
         if incompatible_gates:
-            reasons.append("incompatible_target_branches")
+            reasons.append("incompatible_relevance_branches")
 
         if not reasons:
             continue
@@ -456,8 +513,10 @@ def analyze(
                 "reasons": sorted(reasons),
                 "macro_structure_status": macro_row["structure_status"],
                 "structure_errors": macro_row["structure_errors"],
-                "partial_overlap_sample_count": len(partial_sample_ids),
-                "partial_overlap_sample_ids": partial_sample_ids,
+                "boundary_crossing_sample_count": len(boundary_crossing_sample_ids),
+                "boundary_crossing_sample_ids": boundary_crossing_sample_ids,
+                "malformed_overlap_sample_count": len(malformed_overlap_sample_ids),
+                "malformed_overlap_sample_ids": malformed_overlap_sample_ids,
                 "incompatible_gate_count": len(incompatible_gates),
                 "incompatible_gates": incompatible_gates,
             }
@@ -478,6 +537,20 @@ def analyze(
         ),
         "sample_rows_cover_input": len(sample_rows) == len(sample_context_rows),
         "all_macro_units_referenced": len(referenced_units) == len(macro_by_unit),
+        "boundary_crossing_gate_kind_partition": (
+            sum(boundary_crossing_gate_counts.values()) == gate_relation_counts["boundary_crossing"]
+        ),
+        "boundary_crossing_sample_class_partition": (
+            sum(boundary_evidence_sample_counts.values()) == sample_counts["with_boundary_crossing"]
+        ),
+        "boundary_crossing_source_unit_count": (
+            len(boundary_crossing_samples_by_unit)
+            == sum(
+                1
+                for row in ambiguous_rows
+                if "relevance_span_boundary_crossing" in row["reasons"]
+            )
+        ),
     }
     failed = [name for name, passed in sample_invariants.items() if not passed]
     if failed:
@@ -491,14 +564,43 @@ def analyze(
             "label_blind": True,
             "selection_policy": False,
             "target_method_span_asserted": False,
-            "full_file_relevance_span": "verified canonical snippet match",
-            "canonical_snippet_relevance_span": "entire sample-specific source unit",
+            "relevance_span_semantics": (
+                "positional source evidence only; neither verified snippet_match nor canonical snippet "
+                "boundaries assert a Joern METHOD span"
+            ),
+            "full_file_relevance_span": "verified canonical snippet positional match",
+            "canonical_snippet_relevance_span": "entire sample-specific source unit as positional evidence",
             "gate_relation_semantics": {
-                "controls_target_inclusion": "target relevance span is wholly inside one conditional branch body",
-                "internal_to_target": "conditional gate is wholly inside target relevance span",
-                "partial_overlap": "verified target relevance span crosses a gate/branch boundary",
-                "malformed_overlap": "target relevance span overlaps a gate without a verified closing directive",
+                "controls_relevance_span_inclusion": (
+                    "relevance span is wholly inside one conditional branch body; provisional evidence only"
+                ),
+                "internal_to_relevance_span": (
+                    "conditional gate is wholly inside the relevance span; provisional evidence only"
+                ),
+                "boundary_crossing": (
+                    "relevance span crosses a verified gate or branch boundary; classify positional topology "
+                    "without inferring a METHOD boundary"
+                ),
+                "malformed_overlap": "relevance span overlaps a gate without a verified closing directive",
             },
+            "boundary_crossing_semantics": {
+                "tail_boundary_crossing": (
+                    "relevance span starts at/before the gate opening and ends before the gate closes"
+                ),
+                "head_boundary_crossing": (
+                    "relevance span starts after the gate opening and continues through/past the gate close"
+                ),
+                "branch_fragment_inside_gate": (
+                    "relevance span lies inside a gate but crosses a branch/directive boundary instead of "
+                    "being contained by one branch"
+                ),
+                "head_and_tail_boundary_crossing": (
+                    "sample has both head- and tail-boundary-crossing gates"
+                ),
+            },
+            "ambiguous_source_units_semantics": (
+                "audit-attention flags only; boundary-crossing rows are not final METHOD ambiguity claims"
+            ),
         },
         "counts": {
             "samples": dict(sorted(sample_counts.items())),
@@ -508,13 +610,17 @@ def analyze(
                 len(ids) > 1 for ids in source_unit_samples.values()
             ),
             "gate_relation_sample_pairs": dict(sorted(gate_relation_counts.items())),
+            "boundary_crossing_gate_sample_pairs_by_kind": dict(sorted(boundary_crossing_gate_counts.items())),
+            "boundary_crossing_samples_by_class": dict(sorted(boundary_evidence_sample_counts.items())),
+            "boundary_crossing_source_units": len(boundary_crossing_samples_by_unit),
+            "malformed_overlap_source_units": len(malformed_overlap_samples_by_unit),
             "relevant_condition_occurrences": relevant_condition_occurrences,
             "unique_target_relevant_symbols": len(target_symbol_rows),
             "ambiguous_source_units": len(ambiguous_rows),
             "ambiguous_source_units_by_reason": dict(sorted(ambiguous_reason_counts.items())),
-            "incompatible_target_branch_gate_pairs": incompatible_gate_pairs,
-            "incompatible_target_branch_source_units": len(incompatible_source_units),
-            "incompatible_target_branch_samples": len(incompatible_samples),
+            "incompatible_relevance_branch_gate_pairs": incompatible_gate_pairs,
+            "incompatible_relevance_branch_source_units": len(incompatible_source_units),
+            "incompatible_relevance_branch_samples": len(incompatible_samples),
         },
         "count_invariants": sample_invariants,
     }
