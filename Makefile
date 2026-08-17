@@ -17,6 +17,7 @@ PRIMEVUL_MACRO_EXTRACT ?= $(DATA_ROOT)/processed/primevul/macro_extract
 PRIMEVUL_MACRO_AUDIT ?= $(DATA_ROOT)/processed/primevul/macro_audit
 PRIMEVUL_MACRO_TARGET_AUDIT ?= $(DATA_ROOT)/processed/primevul/macro_target_audit
 PRIMEVUL_MACRO_LOCAL_SUFFICIENCY ?= $(DATA_ROOT)/processed/primevul/macro_local_sufficiency
+PRIMEVUL_MACRO_ENVIRONMENT ?= $(DATA_ROOT)/processed/primevul/macro_environment_audit
 
 .PHONY: check unit smoke golden determinism probe statement-golden statement-determinism update-statement-golden \
 	primevul-release check-primevul-release primevul-v01-release check-primevul-v01-release \
@@ -25,6 +26,7 @@ PRIMEVUL_MACRO_LOCAL_SUFFICIENCY ?= $(DATA_ROOT)/processed/primevul/macro_local_
 	primevul-macro-extract check-primevul-macro-extract primevul-macro-audit \
 	check-primevul-macro-audit primevul-macro-target-audit check-primevul-macro-target-audit \
 	primevul-macro-local-sufficiency check-primevul-macro-local-sufficiency \
+	primevul-macro-environment-audit check-primevul-macro-environment-audit \
 	primevul-ingest check-primevul-ingest primevul-macro \
 	check-primevul-macro all clean
 
@@ -145,6 +147,19 @@ check-primevul-macro-local-sufficiency:
 	@echo "PrimeVul local macro sufficiency audit determinism: PASS"
 	rm -rf "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY).check"
 
+primevul-macro-environment-audit:
+	python3 pipeline/macro/analyze_macro_environment.py --macro-index "$(PRIMEVUL_MACRO_EXTRACT)/macro_index.jsonl" --local-summary "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/summary.json" --gate-sufficiency "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/gate_sufficiency.jsonl" --sample-sufficiency "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/sample_sufficiency.jsonl" --repository-symbol-evidence "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/repository_symbol_evidence.jsonl" --incompatible-partitions "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/incompatible_source_unit_repository_scope_partitions.jsonl" --output-dir "$(PRIMEVUL_MACRO_ENVIRONMENT)"
+
+check-primevul-macro-environment-audit:
+	python3 pipeline/macro/analyze_macro_environment.py --macro-index "$(PRIMEVUL_MACRO_EXTRACT)/macro_index.jsonl" --local-summary "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/summary.json" --gate-sufficiency "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/gate_sufficiency.jsonl" --sample-sufficiency "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/sample_sufficiency.jsonl" --repository-symbol-evidence "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/repository_symbol_evidence.jsonl" --incompatible-partitions "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/incompatible_source_unit_repository_scope_partitions.jsonl" --output-dir "$(PRIMEVUL_MACRO_ENVIRONMENT).check"
+	cmp "$(PRIMEVUL_MACRO_ENVIRONMENT)/summary.json" "$(PRIMEVUL_MACRO_ENVIRONMENT).check/summary.json"
+	cmp "$(PRIMEVUL_MACRO_ENVIRONMENT)/symbol_environment_evidence.jsonl" "$(PRIMEVUL_MACRO_ENVIRONMENT).check/symbol_environment_evidence.jsonl"
+	cmp "$(PRIMEVUL_MACRO_ENVIRONMENT)/source_unit_repository_scope_environment_requirements.jsonl" "$(PRIMEVUL_MACRO_ENVIRONMENT).check/source_unit_repository_scope_environment_requirements.jsonl"
+	cmp "$(PRIMEVUL_MACRO_ENVIRONMENT)/unresolved_environment_requirements.jsonl" "$(PRIMEVUL_MACRO_ENVIRONMENT).check/unresolved_environment_requirements.jsonl"
+	cmp "$(PRIMEVUL_MACRO_ENVIRONMENT)/conflicting_environment_evidence.jsonl" "$(PRIMEVUL_MACRO_ENVIRONMENT).check/conflicting_environment_evidence.jsonl"
+	@echo "PrimeVul macro environment inference audit determinism: PASS"
+	rm -rf "$(PRIMEVUL_MACRO_ENVIRONMENT).check"
+
 # Workflow targets intentionally call standalone stages in order.
 # Individual stage targets above never rebuild their upstream inputs.
 primevul-ingest:
@@ -167,6 +182,7 @@ primevul-macro:
 	$(MAKE) primevul-macro-audit
 	$(MAKE) primevul-macro-target-audit
 	$(MAKE) primevul-macro-local-sufficiency
+	$(MAKE) primevul-macro-environment-audit
 
 check-primevul-macro:
 	$(MAKE) check-primevul-ingest
@@ -174,6 +190,7 @@ check-primevul-macro:
 	$(MAKE) check-primevul-macro-audit
 	$(MAKE) check-primevul-macro-target-audit
 	$(MAKE) check-primevul-macro-local-sufficiency
+	$(MAKE) check-primevul-macro-environment-audit
 
 all:
 	tests/joern/scripts/run_all.sh
