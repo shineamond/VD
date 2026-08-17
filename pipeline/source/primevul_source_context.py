@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+from urllib.parse import parse_qs, unquote, urlparse
 from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable
@@ -49,6 +50,77 @@ def stable_id(payload: dict[str, Any]) -> str:
     serialized = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(serialized.encode()).hexdigest()
 
+
+
+
+def normalize_repository_context(commit_url: Any) -> str | None:
+    """Conservatively derive a repository locator from v0.1 commit provenance.
+
+    The locator is intentionally host-sensitive: mirrors are not merged here.
+    This prevents benchmark project aliases and Drive storage namespaces from
+    being treated as repository identity.
+    """
+    if not isinstance(commit_url, str) or not commit_url.strip():
+        return None
+    raw = commit_url.strip()
+    try:
+        parsed = urlparse(raw)
+    except ValueError:
+        return None
+    host = parsed.netloc.lower().split("@")[-1]
+    if not host:
+        return None
+    if host.startswith("www."):
+        host = host[4:]
+
+    query = parse_qs(parsed.query)
+    repo_from_query = query.get("p", [None])[0]
+    if isinstance(repo_from_query, str) and repo_from_query:
+        repo = repo_from_query.split(";", 1)[0].strip("/")
+        if repo.endswith(".git"):
+            repo = repo[:-4]
+        return f"{host}/{repo}" if repo else None
+
+    path = parsed.path
+    if host == "android.googlesource.com":
+        path = unquote(path)
+    # Googlesource repository URLs place the commit after /+/.
+    if "/+/" in path:
+        path = path.split("/+/", 1)[0]
+    # GitLab commit/MR pages still carry a repository-stable path prefix.
+    for marker in ("/-/commit/", "/-/merge_requests/", "/merge_requests/"):
+        if marker in path:
+            path = path.split(marker, 1)[0]
+            break
+    # Common GitHub/cgit-style commit markers.
+    for marker in ("/commitdiff/", "/commits/", "/commit/"):
+        if marker in path:
+            path = path.split(marker, 1)[0]
+            break
+    path = path.strip("/")
+    for suffix in ("/commitdiff", "/commit"):
+        if path.endswith(suffix):
+            path = path[: -len(suffix)].rstrip("/")
+            break
+    # Normalize web-interface prefixes on hosts where they are not repository
+    # path components. This only merges aliases within the same host.
+    if host == "git.kernel.org":
+        for prefix in ("pub/scm/", "cgit/"):
+            if path.startswith(prefix):
+                path = path[len(prefix) :]
+                break
+    elif host in {"git.savannah.gnu.org", "git.fedorahosted.org"}:
+        if path.startswith("cgit/"):
+            path = path[len("cgit/") :]
+    elif host == "git.gnome.org" and path.startswith("browse/"):
+        path = path[len("browse/") :]
+    if path.endswith(".git"):
+        path = path[:-4]
+    if host == "github.com":
+        path = path.lower()
+    if not path:
+        return None
+    return f"{host}/{path}"
 
 def decode_source(data: bytes) -> tuple[str, str]:
     try:
@@ -915,6 +987,7 @@ def build_count_summary(
     slice_counts: Counter[str],
     path_counts: Counter[str],
     decode_counts: Counter[str],
+    repository_counts: Counter[str],
 ) -> tuple[dict[str, Any], dict[str, bool]]:
     unmatched_v01 = counts["unmatched_v0.1"]
     matched_v01 = sample_count - unmatched_v01
@@ -981,6 +1054,11 @@ def build_count_summary(
             "total": snippet_fallback,
             "by_reason": snippet_reasons,
         },
+        "repository_context": {
+            "resolved_samples": repository_counts["resolved"],
+            "unresolved_samples": repository_counts["unresolved"],
+            "full_file_benchmark_project_drive_namespace_mismatch": repository_counts["full_file_project_drive_mismatch"],
+        },
         "source_units": {
             "total": len(source_units),
             "full_file": source_unit_modes["full_file"],
@@ -1011,6 +1089,9 @@ def build_count_summary(
             sum(snippet_reasons.values()) == snippet_fallback
         ),
         "source_mode_partitions_samples": full_file + snippet_fallback == sample_count,
+        "repository_context_partitions_samples": (
+            repository_counts["resolved"] + repository_counts["unresolved"] == sample_count
+        ),
         "source_unit_modes_partition_source_units": (
             sum(source_unit_modes.values()) == len(source_units)
         ),
@@ -1043,6 +1124,7 @@ def build(
     slice_counts: Counter[str] = Counter()
     path_counts: Counter[str] = Counter()
     decode_counts: Counter[str] = Counter()
+    repository_counts: Counter[str] = Counter()
     file_cache: dict[str, tuple[str, str, str]] = {}
 
     def add_snippet(
@@ -1059,7 +1141,10 @@ def build(
             {
                 "source_unit_id": source_unit_id,
                 "dataset": "primevul",
-                "project": canonical_row["project"],
+                "benchmark_projects": [canonical_row["project"]],
+                "repository_contexts": sorted(
+                    {value for value in [base_context.get("repository_context")] if value}
+                ),
                 "source_mode": "canonical_snippet",
                 "source_locator": {
                     "kind": "canonical_sample_code",
@@ -1087,10 +1172,24 @@ def build(
             sample_id = canonical_row["id"]
             idx = int(sample_id.removeprefix("primevul_"))
             v01_row = v01_rows.get(idx)
+            repository_context = normalize_repository_context(
+                v01_row.get("commit_url") if v01_row is not None else None
+            )
+            repository_counts["resolved" if repository_context else "unresolved"] += 1
             base_context = {
                 "id": sample_id,
                 "orig_split": split,
                 "label": canonical_row["label"],
+                "benchmark_project": canonical_row["project"],
+                "repository_context": repository_context,
+                "repository_scope": (
+                    f"repository:{repository_context}"
+                    if repository_context
+                    else f"unresolved_benchmark_project:{canonical_row['project']}"
+                ),
+                "repository_context_source": (
+                    "v0.1.commit_url" if repository_context else "unresolved"
+                ),
             }
 
             if v01_row is None:
@@ -1163,27 +1262,21 @@ def build(
                     usable = True
 
             slice_counts[match] += 1
-            source_identity = {
-                "project": canonical_row["project"],
-                "source_sha256": source_sha256,
-            }
+            source_identity = {"source_sha256": source_sha256}
             source_identity_sha256 = stable_id(source_identity)
             source_unit_id = (
                 "file_primevul_"
                 + source_identity_sha256[:SOURCE_UNIT_HASH_PREFIX_LENGTH]
             )
             existing_unit = source_units.get(source_unit_id)
-            if existing_unit is not None and (
-                existing_unit["project"] != canonical_row["project"]
-                or existing_unit["source_sha256"] != source_sha256
-            ):
+            if existing_unit is not None and existing_unit["source_sha256"] != source_sha256:
                 raise ValueError(
                     f"source_unit_id prefix collision for {source_unit_id}; "
                     "increase SOURCE_UNIT_HASH_PREFIX_LENGTH"
                 )
             if existing_unit is not None and existing_unit["drive_path"] != drive_path:
                 raise ValueError(
-                    f"full-file identity (project, source_sha256) maps to multiple files: "
+                    f"full-file source-blob identity maps to multiple Drive paths: "
                     f"{source_unit_id}"
                 )
 
@@ -1193,18 +1286,28 @@ def build(
                     {
                         "source_unit_id": source_unit_id,
                         "dataset": "primevul",
-                        "project": canonical_row["project"],
+                        "benchmark_projects": [],
+                        "repository_contexts": [],
                         "source_mode": "full_file",
-                        "file_name": info.get("file_name"),
-                        "declared_local_file_path": declared_path,
                         "drive_path": drive_path,
                         "source_locator": {"kind": "raw_tree_path", "path": drive_path},
-                        "path_resolution": path_resolution,
+                        "storage_namespace": drive_path.split("/", 1)[0],
                         "source_sha256": source_sha256,
                         "size_bytes": (file_root / drive_path).stat().st_size,
                         "text_encoding_for_audit": encoding,
                     },
                 )
+                unit = source_units[source_unit_id]
+                unit["benchmark_projects"] = sorted(
+                    set(unit["benchmark_projects"]) | {canonical_row["project"]}
+                )
+                if repository_context:
+                    unit["repository_contexts"] = sorted(
+                        set(unit["repository_contexts"]) | {repository_context}
+                    )
+                drive_namespace = drive_path.split("/", 1)[0]
+                if drive_namespace != canonical_row["project"]:
+                    repository_counts["full_file_project_drive_mismatch"] += 1
                 sample_contexts.append(
                     {
                         **base_context,
@@ -1216,6 +1319,10 @@ def build(
                         "declared_end_line": info.get("end_line"),
                         "slice_match": match,
                         "path_resolution": path_resolution,
+                        "declared_local_file_path": declared_path,
+                        "project_file_path": info.get("project_file_path"),
+                        "file_name": info.get("file_name"),
+                        "drive_path": drive_path,
                         **(
                             {
                                 "canonical_source_divergence": True,
@@ -1264,19 +1371,20 @@ def build(
         slice_counts,
         path_counts,
         decode_counts,
+        repository_counts,
     )
 
     manifest = {
-        "schema_version": 16,
+        "schema_version": 17,
         "manifest_type": "source_context",
         "dataset": "primevul",
         "generator": {
             "path": "pipeline/source/primevul_source_context.py",
-            "version": 16,
+            "version": 18,
         },
         "policy": {
             "name": "primevul_source_context",
-            "version": 13,
+            "version": 15,
             "precedence": ["verified_full_file", "canonical_snippet"],
             "accepted_declared_slice_matches": sorted(ACCEPTED_SLICE_MATCHES),
             "raw_file_integrity_contract": {
@@ -1371,10 +1479,18 @@ def build(
                 "snippet_match_span": "verified location of canonical snippet in selected full file",
                 "target_method_span": "not asserted at source-context stage; resolved downstream by parser",
             },
+            "repository_context_contract": {
+                "benchmark_project": "immutable PrimeVul project metadata; never treated as repository identity",
+                "repository_context": "host-sensitive conservative repository locator derived only from v0.1 commit_url",
+                "drive_path": "storage locator only; Drive folder is never repository identity",
+                "unresolved_policy": "null repository_context; never use benchmark project or Drive namespace as repository evidence",
+                "repository_scope": "repository:<resolved locator>; otherwise unresolved_benchmark_project:<benchmark project> only as a fail-safe materialization partition, never as repository evidence",
+            },
             "source_unit_id_contract": {
                 "canonical_snippet": "snippet_<sample_id>",
                 "full_file": "file_primevul_<first_16_hex_of_identity_sha256>",
-                "full_file_identity": ["project", "source_sha256"],
+                "full_file_identity": ["source_sha256"],
+                "full_file_semantics": "exact source blob identity independent of benchmark project and repository context",
                 "hash_prefix_length": SOURCE_UNIT_HASH_PREFIX_LENGTH,
                 "collision_policy": "fail_closed",
             },

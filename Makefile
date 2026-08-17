@@ -16,6 +16,7 @@ PRIMEVUL_SOURCE_CONTEXT ?= $(DATA_ROOT)/processed/primevul/source_context
 PRIMEVUL_MACRO_EXTRACT ?= $(DATA_ROOT)/processed/primevul/macro_extract
 PRIMEVUL_MACRO_AUDIT ?= $(DATA_ROOT)/processed/primevul/macro_audit
 PRIMEVUL_MACRO_TARGET_AUDIT ?= $(DATA_ROOT)/processed/primevul/macro_target_audit
+PRIMEVUL_MACRO_LOCAL_SUFFICIENCY ?= $(DATA_ROOT)/processed/primevul/macro_local_sufficiency
 
 .PHONY: check unit smoke golden determinism probe statement-golden statement-determinism update-statement-golden \
 	primevul-release check-primevul-release primevul-v01-release check-primevul-v01-release \
@@ -23,6 +24,7 @@ PRIMEVUL_MACRO_TARGET_AUDIT ?= $(DATA_ROOT)/processed/primevul/macro_target_audi
 	check-primevul-file-contents-manifest primevul-source-context check-primevul-source-context \
 	primevul-macro-extract check-primevul-macro-extract primevul-macro-audit \
 	check-primevul-macro-audit primevul-macro-target-audit check-primevul-macro-target-audit \
+	primevul-macro-local-sufficiency check-primevul-macro-local-sufficiency \
 	primevul-ingest check-primevul-ingest primevul-macro \
 	check-primevul-macro all clean
 
@@ -111,7 +113,7 @@ check-primevul-macro-audit:
 	python3 pipeline/macro/analyze_macro_corpus.py --macro-index "$(PRIMEVUL_MACRO_EXTRACT)/macro_index.jsonl" --macro-extract-manifest "$(PRIMEVUL_MACRO_EXTRACT)/macro_extract_manifest.json" --output-dir "$(PRIMEVUL_MACRO_AUDIT).check"
 	cmp "$(PRIMEVUL_MACRO_AUDIT)/summary.json" "$(PRIMEVUL_MACRO_AUDIT).check/summary.json"
 	cmp "$(PRIMEVUL_MACRO_AUDIT)/symbols.jsonl" "$(PRIMEVUL_MACRO_AUDIT).check/symbols.jsonl"
-	cmp "$(PRIMEVUL_MACRO_AUDIT)/symbol_projects.jsonl" "$(PRIMEVUL_MACRO_AUDIT).check/symbol_projects.jsonl"
+	cmp "$(PRIMEVUL_MACRO_AUDIT)/symbol_repository_contexts.jsonl" "$(PRIMEVUL_MACRO_AUDIT).check/symbol_repository_contexts.jsonl"
 	cmp "$(PRIMEVUL_MACRO_AUDIT)/conditions.jsonl" "$(PRIMEVUL_MACRO_AUDIT).check/conditions.jsonl"
 	cmp "$(PRIMEVUL_MACRO_AUDIT)/heterogeneous_symbols.jsonl" "$(PRIMEVUL_MACRO_AUDIT).check/heterogeneous_symbols.jsonl"
 	cmp "$(PRIMEVUL_MACRO_AUDIT)/unresolved.jsonl" "$(PRIMEVUL_MACRO_AUDIT).check/unresolved.jsonl"
@@ -126,9 +128,22 @@ check-primevul-macro-target-audit:
 	cmp "$(PRIMEVUL_MACRO_TARGET_AUDIT)/summary.json" "$(PRIMEVUL_MACRO_TARGET_AUDIT).check/summary.json"
 	cmp "$(PRIMEVUL_MACRO_TARGET_AUDIT)/sample_gates.jsonl" "$(PRIMEVUL_MACRO_TARGET_AUDIT).check/sample_gates.jsonl"
 	cmp "$(PRIMEVUL_MACRO_TARGET_AUDIT)/target_symbols.jsonl" "$(PRIMEVUL_MACRO_TARGET_AUDIT).check/target_symbols.jsonl"
-	cmp "$(PRIMEVUL_MACRO_TARGET_AUDIT)/ambiguous_source_units.jsonl" "$(PRIMEVUL_MACRO_TARGET_AUDIT).check/ambiguous_source_units.jsonl"
+	cmp "$(PRIMEVUL_MACRO_TARGET_AUDIT)/attention_repository_scopes.jsonl" "$(PRIMEVUL_MACRO_TARGET_AUDIT).check/attention_repository_scopes.jsonl"
 	@echo "PrimeVul target macro context audit determinism: PASS"
 	rm -rf "$(PRIMEVUL_MACRO_TARGET_AUDIT).check"
+
+primevul-macro-local-sufficiency:
+	python3 pipeline/macro/analyze_local_macro_sufficiency.py --macro-index "$(PRIMEVUL_MACRO_EXTRACT)/macro_index.jsonl" --macro-extract-manifest "$(PRIMEVUL_MACRO_EXTRACT)/macro_extract_manifest.json" --symbol-repository-contexts "$(PRIMEVUL_MACRO_AUDIT)/symbol_repository_contexts.jsonl" --macro-audit-summary "$(PRIMEVUL_MACRO_AUDIT)/summary.json" --sample-gates "$(PRIMEVUL_MACRO_TARGET_AUDIT)/sample_gates.jsonl" --target-audit-summary "$(PRIMEVUL_MACRO_TARGET_AUDIT)/summary.json" --output-dir "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)"
+
+check-primevul-macro-local-sufficiency:
+	python3 pipeline/macro/analyze_local_macro_sufficiency.py --macro-index "$(PRIMEVUL_MACRO_EXTRACT)/macro_index.jsonl" --macro-extract-manifest "$(PRIMEVUL_MACRO_EXTRACT)/macro_extract_manifest.json" --symbol-repository-contexts "$(PRIMEVUL_MACRO_AUDIT)/symbol_repository_contexts.jsonl" --macro-audit-summary "$(PRIMEVUL_MACRO_AUDIT)/summary.json" --sample-gates "$(PRIMEVUL_MACRO_TARGET_AUDIT)/sample_gates.jsonl" --target-audit-summary "$(PRIMEVUL_MACRO_TARGET_AUDIT)/summary.json" --output-dir "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY).check"
+	cmp "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/summary.json" "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY).check/summary.json"
+	cmp "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/gate_sufficiency.jsonl" "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY).check/gate_sufficiency.jsonl"
+	cmp "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/sample_sufficiency.jsonl" "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY).check/sample_sufficiency.jsonl"
+	cmp "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/repository_symbol_evidence.jsonl" "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY).check/repository_symbol_evidence.jsonl"
+	cmp "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/incompatible_source_unit_repository_scope_partitions.jsonl" "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY).check/incompatible_source_unit_repository_scope_partitions.jsonl"
+	@echo "PrimeVul local macro sufficiency audit determinism: PASS"
+	rm -rf "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY).check"
 
 # Workflow targets intentionally call standalone stages in order.
 # Individual stage targets above never rebuild their upstream inputs.
@@ -151,12 +166,14 @@ primevul-macro:
 	$(MAKE) primevul-macro-extract
 	$(MAKE) primevul-macro-audit
 	$(MAKE) primevul-macro-target-audit
+	$(MAKE) primevul-macro-local-sufficiency
 
 check-primevul-macro:
 	$(MAKE) check-primevul-ingest
 	$(MAKE) check-primevul-macro-extract
 	$(MAKE) check-primevul-macro-audit
 	$(MAKE) check-primevul-macro-target-audit
+	$(MAKE) check-primevul-macro-local-sufficiency
 
 all:
 	tests/joern/scripts/run_all.sh

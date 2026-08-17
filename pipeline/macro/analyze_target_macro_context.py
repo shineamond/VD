@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Any, Iterable
 
 AUDIT_NAME = "target_macro_context_audit"
-AUDIT_VERSION = 2
-SCHEMA_VERSION = 2
+AUDIT_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def sha256_file(path: Path) -> str:
@@ -223,7 +223,7 @@ def new_target_symbol_state() -> dict[str, Any]:
     return {
         "samples": set(),
         "source_units": set(),
-        "projects": set(),
+        "repository_contexts": set(),
         "defined_role_samples": set(),
         "value_role_samples": set(),
         "sample_support_by_mode": defaultdict(set),
@@ -286,9 +286,12 @@ def analyze(
     relevant_condition_occurrences = 0
 
     source_unit_samples: dict[str, set[str]] = defaultdict(set)
-    boundary_crossing_samples_by_unit: dict[str, set[str]] = defaultdict(set)
-    malformed_overlap_samples_by_unit: dict[str, set[str]] = defaultdict(set)
-    required_branches: dict[str, dict[int, dict[int, set[str]]]] = defaultdict(
+    repository_scope_samples: dict[tuple[str, str], set[str]] = defaultdict(set)
+    repository_scope_benchmark_projects: dict[tuple[str, str], set[str]] = defaultdict(set)
+    repository_scope_context: dict[tuple[str, str], str | None] = {}
+    boundary_crossing_samples_by_scope: dict[tuple[str, str], set[str]] = defaultdict(set)
+    malformed_overlap_samples_by_scope: dict[tuple[str, str], set[str]] = defaultdict(set)
+    required_branches: dict[tuple[str, str], dict[int, dict[int, set[str]]]] = defaultdict(
         lambda: defaultdict(lambda: defaultdict(set))
     )
 
@@ -305,6 +308,27 @@ def analyze(
             raise ValueError(f"source mode mismatch for sample {sample_id}")
         referenced_units.add(source_unit_id)
         source_unit_samples[source_unit_id].add(sample_id)
+        benchmark_project = context.get("benchmark_project")
+        repository_context = context.get("repository_context")
+        if not isinstance(benchmark_project, str) or not benchmark_project:
+            raise ValueError(f"missing benchmark_project for sample {sample_id}")
+        if benchmark_project not in macro_row.get("benchmark_projects", []):
+            raise ValueError(f"benchmark project not represented by macro source unit for sample {sample_id}")
+        if repository_context is not None:
+            if not isinstance(repository_context, str) or not repository_context:
+                raise ValueError(f"invalid repository_context for sample {sample_id}")
+            if repository_context not in macro_row.get("repository_contexts", []):
+                raise ValueError(f"repository context not represented by macro source unit for sample {sample_id}")
+        repository_scope = context.get("repository_scope")
+        if not isinstance(repository_scope, str) or not repository_scope:
+            raise ValueError(f"missing repository_scope for sample {sample_id}")
+        scope_key = (source_unit_id, repository_scope)
+        repository_scope_samples[scope_key].add(sample_id)
+        repository_scope_benchmark_projects[scope_key].add(benchmark_project)
+        previous_context = repository_scope_context.get(scope_key)
+        if scope_key in repository_scope_context and previous_context != repository_context:
+            raise ValueError(f"repository scope maps to multiple repository contexts: {scope_key}")
+        repository_scope_context[scope_key] = repository_context
         source_mode = context["source_mode"]
         line_count = macro_row["line_count"]
         if source_mode == "full_file":
@@ -342,16 +366,16 @@ def analyze(
             relations.add(relation)
             gate_relation_counts[relation] += 1
             if relation == "boundary_crossing":
-                boundary_crossing_samples_by_unit[source_unit_id].add(sample_id)
+                boundary_crossing_samples_by_scope[scope_key].add(sample_id)
                 boundary_kind = gate_record["boundary_crossing_kind"]
                 if not isinstance(boundary_kind, str):
                     raise ValueError(f"missing boundary crossing kind for sample {sample_id}")
                 boundary_crossing_kinds.add(boundary_kind)
                 boundary_crossing_gate_counts[boundary_kind] += 1
             elif relation == "malformed_overlap":
-                malformed_overlap_samples_by_unit[source_unit_id].add(sample_id)
+                malformed_overlap_samples_by_scope[scope_key].add(sample_id)
             if relation == "controls_relevance_span_inclusion" and len(gate_record["target_branch_indexes"]) == 1:
-                required_branches[source_unit_id][gate["gate_id"]][
+                required_branches[scope_key][gate["gate_id"]][
                     gate_record["target_branch_indexes"][0]
                 ].add(sample_id)
 
@@ -365,7 +389,8 @@ def analyze(
                     state = target_symbol_support.setdefault(symbol, new_target_symbol_state())
                     state["samples"].add(sample_id)
                     state["source_units"].add(source_unit_id)
-                    state["projects"].add(macro_row["project"])
+                    if repository_context:
+                        state["repository_contexts"].add(repository_context)
                     state["sample_support_by_mode"][source_mode].add(sample_id)
                     state["sample_support_by_relation"][relation].add(sample_id)
                     state["condition_occurrences"] += 1
@@ -384,7 +409,9 @@ def analyze(
         sample_row = {
             "sample_id": sample_id,
             "source_unit_id": source_unit_id,
-            "project": macro_row["project"],
+            "benchmark_project": benchmark_project,
+            "repository_context": repository_context,
+            "repository_scope": repository_scope,
             "source_mode": source_mode,
             "relevance_span": {
                 "kind": span_kind,
@@ -431,7 +458,7 @@ def analyze(
                 "symbol": symbol,
                 "relevant_sample_support": len(state["samples"]),
                 "relevant_source_unit_support": len(state["source_units"]),
-                "project_support": len(state["projects"]),
+                "repository_context_support": len(state["repository_contexts"]),
                 "defined_role_sample_support": len(state["defined_role_samples"]),
                 "value_identifier_role_sample_support": len(state["value_role_samples"]),
                 "relevant_sample_support_by_source_mode": {
@@ -451,35 +478,36 @@ def analyze(
             }
         )
 
-    ambiguous_rows: list[dict[str, Any]] = []
-    ambiguous_reason_counts: Counter[str] = Counter()
+    attention_scope_rows: list[dict[str, Any]] = []
+    attention_reason_counts: Counter[str] = Counter()
     incompatible_gate_pairs = 0
     incompatible_samples: set[str] = set()
-    incompatible_source_units: set[str] = set()
+    incompatible_repository_scopes: set[tuple[str, str]] = set()
 
-    for source_unit_id in sorted(referenced_units):
+    for scope_key in sorted(repository_scope_samples):
+        source_unit_id, repository_scope = scope_key
         macro_row = macro_by_unit[source_unit_id]
         reasons: list[str] = []
         if macro_row["structure_status"] != "valid":
             reasons.append("malformed_preprocessor_structure")
         boundary_crossing_sample_ids = sorted(
-            boundary_crossing_samples_by_unit.get(source_unit_id, set()),
+            boundary_crossing_samples_by_scope.get(scope_key, set()),
             key=lambda value: int(value.removeprefix("primevul_")),
         )
         malformed_overlap_sample_ids = sorted(
-            malformed_overlap_samples_by_unit.get(source_unit_id, set()),
+            malformed_overlap_samples_by_scope.get(scope_key, set()),
             key=lambda value: int(value.removeprefix("primevul_")),
         )
         if boundary_crossing_sample_ids:
             reasons.append("relevance_span_boundary_crossing")
 
         incompatible_gates: list[dict[str, Any]] = []
-        for gate_id, branch_map in sorted(required_branches.get(source_unit_id, {}).items()):
+        for gate_id, branch_map in sorted(required_branches.get(scope_key, {}).items()):
             nonempty = {branch: ids for branch, ids in branch_map.items() if ids}
             if len(nonempty) <= 1:
                 continue
             incompatible_gate_pairs += 1
-            incompatible_source_units.add(source_unit_id)
+            incompatible_repository_scopes.add(scope_key)
             required_branch_rows = []
             for branch_index, ids in sorted(nonempty.items()):
                 ordered_ids = sorted(ids, key=lambda value: int(value.removeprefix("primevul_")))
@@ -503,13 +531,15 @@ def analyze(
         if not reasons:
             continue
         for reason in reasons:
-            ambiguous_reason_counts[reason] += 1
-        ambiguous_rows.append(
+            attention_reason_counts[reason] += 1
+        attention_scope_rows.append(
             {
                 "source_unit_id": source_unit_id,
-                "project": macro_row["project"],
+                "repository_scope": repository_scope,
+                "repository_context": repository_scope_context[scope_key],
+                "benchmark_projects": sorted(repository_scope_benchmark_projects[scope_key]),
                 "source_mode": macro_row["source_mode"],
-                "sample_count": len(source_unit_samples[source_unit_id]),
+                "sample_count": len(repository_scope_samples[scope_key]),
                 "reasons": sorted(reasons),
                 "macro_structure_status": macro_row["structure_status"],
                 "structure_errors": macro_row["structure_errors"],
@@ -543,11 +573,11 @@ def analyze(
         "boundary_crossing_sample_class_partition": (
             sum(boundary_evidence_sample_counts.values()) == sample_counts["with_boundary_crossing"]
         ),
-        "boundary_crossing_source_unit_count": (
-            len(boundary_crossing_samples_by_unit)
+        "boundary_crossing_source_unit_repository_scope_partition_count": (
+            len(boundary_crossing_samples_by_scope)
             == sum(
                 1
-                for row in ambiguous_rows
+                for row in attention_scope_rows
                 if "relevance_span_boundary_crossing" in row["reasons"]
             )
         ),
@@ -562,6 +592,7 @@ def analyze(
         "dataset": "primevul",
         "scope": {
             "label_blind": True,
+            "repository_context_semantics": "sample-specific commit-provenance repository context; benchmark project and Drive namespace are not repository identity",
             "selection_policy": False,
             "target_method_span_asserted": False,
             "relevance_span_semantics": (
@@ -598,33 +629,43 @@ def analyze(
                     "sample has both head- and tail-boundary-crossing gates"
                 ),
             },
-            "ambiguous_source_units_semantics": (
-                "audit-attention flags only; boundary-crossing rows are not final METHOD ambiguity claims"
+            "source_unit_repository_scope_partition_key": ["source_unit_id", "repository_scope"],
+            "source_unit_repository_scope_partition_semantics": (
+                "all summary counts whose names end in source_unit_repository_scope_partitions use the composite "
+                "key (source_unit_id, repository_scope); they are not counts of unique repository_scope strings"
+            ),
+            "attention_repository_scopes_artifact_semantics": (
+                "attention_repository_scopes.jsonl retains its stable filename; each row is one "
+                "(source_unit_id, repository_scope) partition, and boundary-crossing rows are not final METHOD ambiguity claims"
             ),
         },
         "counts": {
             "samples": dict(sorted(sample_counts.items())),
             "samples_by_source_mode": source_mode_summary,
-            "source_units": len(referenced_units),
-            "source_units_with_multiple_samples": sum(
+            "extraction_units": len(referenced_units),
+            "extraction_units_with_multiple_samples": sum(
                 len(ids) > 1 for ids in source_unit_samples.values()
+            ),
+            "source_unit_repository_scope_partitions": len(repository_scope_samples),
+            "source_unit_repository_scope_partitions_with_multiple_samples": sum(
+                len(ids) > 1 for ids in repository_scope_samples.values()
             ),
             "gate_relation_sample_pairs": dict(sorted(gate_relation_counts.items())),
             "boundary_crossing_gate_sample_pairs_by_kind": dict(sorted(boundary_crossing_gate_counts.items())),
             "boundary_crossing_samples_by_class": dict(sorted(boundary_evidence_sample_counts.items())),
-            "boundary_crossing_source_units": len(boundary_crossing_samples_by_unit),
-            "malformed_overlap_source_units": len(malformed_overlap_samples_by_unit),
+            "boundary_crossing_source_unit_repository_scope_partitions": len(boundary_crossing_samples_by_scope),
+            "malformed_overlap_source_unit_repository_scope_partitions": len(malformed_overlap_samples_by_scope),
             "relevant_condition_occurrences": relevant_condition_occurrences,
             "unique_target_relevant_symbols": len(target_symbol_rows),
-            "ambiguous_source_units": len(ambiguous_rows),
-            "ambiguous_source_units_by_reason": dict(sorted(ambiguous_reason_counts.items())),
+            "attention_source_unit_repository_scope_partitions": len(attention_scope_rows),
+            "attention_source_unit_repository_scope_partitions_by_reason": dict(sorted(attention_reason_counts.items())),
             "incompatible_relevance_branch_gate_pairs": incompatible_gate_pairs,
-            "incompatible_relevance_branch_source_units": len(incompatible_source_units),
+            "incompatible_relevance_branch_source_unit_repository_scope_partitions": len(incompatible_repository_scopes),
             "incompatible_relevance_branch_samples": len(incompatible_samples),
         },
         "count_invariants": sample_invariants,
     }
-    return summary, sample_rows, target_symbol_rows, ambiguous_rows
+    return summary, sample_rows, target_symbol_rows, attention_scope_rows
 
 
 def build(
@@ -649,16 +690,17 @@ def build(
     if len(macro_index_rows) != expected_units:
         raise ValueError("macro index row count does not match macro-extract manifest")
 
-    summary, sample_rows, target_symbols, ambiguous_rows = analyze(
+    summary, sample_rows, target_symbols, attention_scope_rows = analyze(
         sample_context_rows,
         macro_index_rows,
     )
     output_dir.mkdir(parents=True, exist_ok=True)
+    (output_dir / "ambiguous_source_units.jsonl").unlink(missing_ok=True)
     artifacts: dict[str, dict[str, Any]] = {}
     for filename, rows in (
         ("sample_gates.jsonl", sample_rows),
         ("target_symbols.jsonl", target_symbols),
-        ("ambiguous_source_units.jsonl", ambiguous_rows),
+        ("attention_repository_scopes.jsonl", attention_scope_rows),
     ):
         row_count, sha256 = write_jsonl(output_dir / filename, rows)
         artifacts[filename] = {"rows": row_count, "sha256": sha256}

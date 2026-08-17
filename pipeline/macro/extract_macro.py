@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import Any, Iterable
 
 EXTRACTOR_NAME = "macro_extract"
-EXTRACTOR_VERSION = 4
-SCHEMA_VERSION = 4
+EXTRACTOR_VERSION = 5
+SCHEMA_VERSION = 5
 SPLITS = ("train", "valid", "test")
 CLASSIFICATION_FILES = {split: f"primevul_{split}.jsonl" for split in SPLITS}
 DIRECTIVE_RE = re.compile(r"^\s*#\s*(?P<keyword>[A-Za-z_]\w*)\b(?P<rest>.*)$")
@@ -601,7 +601,8 @@ def extract_macro_index(
         "schema_version": SCHEMA_VERSION,
         "dataset": source_unit["dataset"],
         "source_unit_id": source_unit["source_unit_id"],
-        "project": source_unit["project"],
+        "benchmark_projects": sorted(source_unit.get("benchmark_projects", [])),
+        "repository_contexts": sorted(source_unit.get("repository_contexts", [])),
         "source_mode": source_unit["source_mode"],
         "source_sha256": source_unit["source_sha256"],
         "text_encoding": text_encoding,
@@ -712,7 +713,8 @@ def build(
             "version": EXTRACTOR_VERSION,
         },
         "contract": {
-            "unit": "selected_source_unit",
+            "unit": "selected_source_blob_or_sample_snippet",
+            "repository_context_semantics": "metadata carried from source-context; macro syntax extraction is performed once per exact source blob and is repository-agnostic",
             "label_blind": True,
             "source_repair": False,
             "malformed_directives_are_reported_not_repaired": True,

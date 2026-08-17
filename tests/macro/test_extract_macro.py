@@ -17,7 +17,8 @@ def source_unit() -> dict:
     return {
         "dataset": "primevul",
         "source_unit_id": "unit_1",
-        "project": "demo",
+        "benchmark_projects": ["demo"],
+        "repository_contexts": ["github.com/acme/demo"],
         "source_mode": "full_file",
         "source_sha256": "unused-in-direct-extractor-test",
     }
@@ -36,6 +37,9 @@ int x;
 #endif
 """
         row = extract_macro.extract_macro_index(source_unit(), source, "utf-8")
+        self.assertEqual(row["benchmark_projects"], ["demo"])
+        self.assertEqual(row["repository_contexts"], ["github.com/acme/demo"])
+        self.assertNotIn("project", row)
         self.assertEqual(row["structure_status"], "valid")
         self.assertEqual(row["stats"]["gates"], 2)
         self.assertEqual(row["stats"]["nested_gates"], 1)

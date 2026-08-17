@@ -43,7 +43,7 @@ def index_row(
     *,
     source_mode: str = "full_file",
     add_undef: bool = False,
-    project: str = "demo",
+    repository_context: str = "github.com/acme/demo",
 ) -> dict:
     operations = [
         {
@@ -64,7 +64,8 @@ def index_row(
         )
     return {
         "source_unit_id": source_unit_id,
-        "project": project,
+        "benchmark_projects": ["demo"],
+        "repository_contexts": [repository_context],
         "source_mode": source_mode,
         "structure_status": "valid",
         "structure_errors": [],
@@ -94,15 +95,15 @@ class MacroCorpusAuditTests(unittest.TestCase):
             index_row("unit_2", "2", source_mode="canonical_snippet", add_undef=True),
         ]
         (
-            summary, symbols, symbol_projects, conditions, heterogeneous, unresolved
+            summary, symbols, symbol_repository_contexts, conditions, heterogeneous, unresolved
         ) = analyze_macro_corpus.analyze(rows)
 
         self.assertEqual(summary["counts"]["source_units"], 2)
         self.assertEqual(summary["counts"]["units_with_gates"], 2)
         self.assertEqual(summary["counts"]["conditions"], 2)
         self.assertEqual(summary["counts"]["heterogeneous_symbols"], 1)
-        self.assertEqual(summary["counts"]["symbol_project_pairs"], 1)
-        self.assertEqual(summary["counts"]["heterogeneous_symbol_project_pairs"], 1)
+        self.assertEqual(summary["counts"]["symbol_repository_context_pairs"], 1)
+        self.assertEqual(summary["counts"]["heterogeneous_symbol_repository_context_pairs"], 1)
         self.assertEqual(summary["counts"]["by_source_mode"], {"canonical_snippet": 1, "full_file": 1})
         self.assertEqual(len(conditions), 2)
         self.assertEqual(conditions[0]["defined_symbols"], [])
@@ -116,29 +117,39 @@ class MacroCorpusAuditTests(unittest.TestCase):
         self.assertEqual(feature["define_values"], {"1": 1, "2": 1})
         self.assertTrue(feature["has_value_conflict"])
         self.assertTrue(feature["has_define_undef_activity"])
-        self.assertEqual(feature["heterogeneous_project_count"], 1)
-        self.assertFalse(feature["all_projects_homogeneous"])
-        self.assertTrue(symbol_projects[0]["is_heterogeneous"])
+        self.assertEqual(feature["heterogeneous_repository_context_count"], 1)
+        self.assertFalse(feature["all_repository_contexts_homogeneous"])
+        self.assertTrue(symbol_repository_contexts[0]["is_heterogeneous"])
         self.assertEqual(heterogeneous, [feature])
 
-    def test_cross_project_value_heterogeneity_can_be_project_homogeneous(self) -> None:
+    def test_cross_repository_value_heterogeneity_can_be_repository_homogeneous(self) -> None:
         rows = [
-            index_row("unit_1", "1", project="alpha"),
-            index_row("unit_2", "2", project="beta"),
+            index_row("unit_1", "1", repository_context="github.com/acme/alpha"),
+            index_row("unit_2", "2", repository_context="github.com/acme/beta"),
         ]
         (
-            summary, symbols, symbol_projects, _, heterogeneous, _
+            summary, symbols, symbol_repository_contexts, _, heterogeneous, _
         ) = analyze_macro_corpus.analyze(rows)
         feature = symbols[0]
         self.assertTrue(feature["has_value_conflict"])
-        self.assertTrue(feature["all_projects_homogeneous"])
-        self.assertTrue(feature["cross_project_only_value_heterogeneity"])
-        self.assertEqual(feature["heterogeneous_project_count"], 0)
-        self.assertEqual(summary["counts"]["globally_heterogeneous_but_all_projects_homogeneous"], 1)
-        self.assertEqual(summary["counts"]["cross_project_only_value_heterogeneous_symbols"], 1)
-        self.assertEqual(len(symbol_projects), 2)
-        self.assertTrue(all(not row["is_heterogeneous"] for row in symbol_projects))
+        self.assertTrue(feature["all_repository_contexts_homogeneous"])
+        self.assertTrue(feature["cross_repository_context_only_value_heterogeneity"])
+        self.assertEqual(feature["heterogeneous_repository_context_count"], 0)
+        self.assertEqual(summary["counts"]["globally_heterogeneous_but_all_repository_contexts_homogeneous"], 1)
+        self.assertEqual(summary["counts"]["cross_repository_context_only_value_heterogeneous_symbols"], 1)
+        self.assertEqual(len(symbol_repository_contexts), 2)
+        self.assertTrue(all(not row["is_heterogeneous"] for row in symbol_repository_contexts))
         self.assertEqual(heterogeneous, [feature])
+
+    def test_one_source_blob_can_contribute_to_multiple_repository_contexts_without_double_counting_global_facts(self) -> None:
+        row = index_row("unit_1", "1")
+        row["repository_contexts"] = ["github.com/acme/a", "github.com/acme/b"]
+        summary, symbols, repository_rows, _, _, _ = analyze_macro_corpus.analyze([row])
+        self.assertEqual(summary["counts"]["source_units"], 1)
+        self.assertEqual(summary["counts"]["macro_facts"]["defines"], 1)
+        self.assertEqual(summary["counts"]["symbol_repository_context_pairs"], 2)
+        self.assertEqual({r["repository_context"] for r in repository_rows}, {"github.com/acme/a", "github.com/acme/b"})
+        self.assertEqual(symbols[0]["repository_context_support"], 2)
 
     def test_structure_errors_are_written_to_unresolved(self) -> None:
         row = index_row("unit_1", "1")

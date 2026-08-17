@@ -48,7 +48,8 @@ def condition_branch(
 def macro_row(source_unit_id: str = "file_primevul_demo") -> dict:
     return {
         "source_unit_id": source_unit_id,
-        "project": "demo",
+        "benchmark_projects": ["demo"],
+        "repository_contexts": ["github.com/acme/demo"],
         "source_mode": "full_file",
         "line_count": 60,
         "structure_status": "valid",
@@ -83,6 +84,9 @@ def full_context(sample_id: str, start: int, end: int) -> dict:
     return {
         "id": sample_id,
         "label": 1,
+        "benchmark_project": "demo",
+        "repository_context": "github.com/acme/demo",
+        "repository_scope": "repository:github.com/acme/demo",
         "source_unit_id": "file_primevul_demo",
         "source_mode": "full_file",
         "snippet_match_start_line": start,
@@ -104,6 +108,8 @@ class TargetMacroContextAuditTests(unittest.TestCase):
 
         first = by_id["primevul_1"]
         self.assertNotIn("label", first)
+        self.assertEqual(first["benchmark_project"], "demo")
+        self.assertEqual(first["repository_context"], "github.com/acme/demo")
         self.assertEqual(first["relevance_span"]["kind"], "verified_snippet_match")
         self.assertEqual(first["relevant_gate_count"], 2)
         self.assertEqual(
@@ -123,7 +129,7 @@ class TargetMacroContextAuditTests(unittest.TestCase):
         self.assertEqual(symbol_map["FEATURE"]["relevant_sample_support"], 2)
         self.assertEqual(symbol_map["INNER"]["relevant_sample_support"], 1)
         self.assertEqual(summary["counts"]["incompatible_relevance_branch_gate_pairs"], 1)
-        self.assertEqual(summary["counts"]["incompatible_relevance_branch_source_units"], 1)
+        self.assertEqual(summary["counts"]["incompatible_relevance_branch_source_unit_repository_scope_partitions"], 1)
         self.assertEqual(summary["counts"]["incompatible_relevance_branch_samples"], 2)
         self.assertEqual(len(ambiguous), 1)
         self.assertIn("incompatible_relevance_branches", ambiguous[0]["reasons"])
@@ -145,8 +151,8 @@ class TargetMacroContextAuditTests(unittest.TestCase):
             {"tail_boundary_crossing": 1},
         )
         self.assertNotIn("boundary_crossing_gate_pairs_by_kind", summary["counts"])
-        self.assertEqual(summary["counts"]["boundary_crossing_source_units"], 1)
-        self.assertEqual(summary["counts"]["malformed_overlap_source_units"], 0)
+        self.assertEqual(summary["counts"]["boundary_crossing_source_unit_repository_scope_partitions"], 1)
+        self.assertEqual(summary["counts"]["malformed_overlap_source_unit_repository_scope_partitions"], 0)
         self.assertEqual(len(ambiguous), 1)
         self.assertIn("relevance_span_boundary_crossing", ambiguous[0]["reasons"])
         self.assertEqual(ambiguous[0]["boundary_crossing_sample_ids"], ["primevul_1"])
@@ -219,11 +225,26 @@ class TargetMacroContextAuditTests(unittest.TestCase):
         )
         self.assertEqual(samples[0]["gates"][0]["relation"], "malformed_overlap")
         self.assertIsNone(samples[0]["boundary_evidence_class"])
-        self.assertEqual(summary["counts"]["boundary_crossing_source_units"], 0)
-        self.assertEqual(summary["counts"]["malformed_overlap_source_units"], 1)
+        self.assertEqual(summary["counts"]["boundary_crossing_source_unit_repository_scope_partitions"], 0)
+        self.assertEqual(summary["counts"]["malformed_overlap_source_unit_repository_scope_partitions"], 1)
         self.assertNotIn("relevance_span_boundary_crossing", ambiguous[0]["reasons"])
         self.assertEqual(ambiguous[0]["boundary_crossing_sample_ids"], [])
         self.assertEqual(ambiguous[0]["malformed_overlap_sample_ids"], ["primevul_1"])
+
+    def test_same_source_blob_different_repository_scopes_do_not_conflict(self) -> None:
+        left = full_context("primevul_1", 12, 18)
+        right = full_context("primevul_2", 24, 25)
+        right["benchmark_project"] = "other"
+        right["repository_context"] = "github.com/acme/other"
+        right["repository_scope"] = "repository:github.com/acme/other"
+        row = macro_row()
+        row["benchmark_projects"] = ["demo", "other"]
+        row["repository_contexts"] = ["github.com/acme/demo", "github.com/acme/other"]
+        summary, _, _, attention = analyze_target_macro_context.analyze([left, right], [row])
+        self.assertEqual(summary["counts"]["source_unit_repository_scope_partitions"], 2)
+        self.assertNotIn("repository_scopes", summary["counts"])
+        self.assertEqual(summary["counts"]["incompatible_relevance_branch_source_unit_repository_scope_partitions"], 0)
+        self.assertEqual(attention, [])
 
     def test_canonical_snippet_uses_entire_source_as_relevance_span(self) -> None:
         row = macro_row("snippet_primevul_9")
@@ -231,6 +252,9 @@ class TargetMacroContextAuditTests(unittest.TestCase):
         context = {
             "id": "primevul_9",
             "label": 0,
+            "benchmark_project": "demo",
+            "repository_context": "github.com/acme/demo",
+            "repository_scope": "repository:github.com/acme/demo",
             "source_unit_id": "snippet_primevul_9",
             "source_mode": "canonical_snippet",
         }
@@ -247,6 +271,9 @@ class TargetMacroContextAuditTests(unittest.TestCase):
     def test_missing_verified_span_fails_closed(self) -> None:
         context = {
             "id": "primevul_1",
+            "benchmark_project": "demo",
+            "repository_context": "github.com/acme/demo",
+            "repository_scope": "repository:github.com/acme/demo",
             "source_unit_id": "file_primevul_demo",
             "source_mode": "full_file",
         }

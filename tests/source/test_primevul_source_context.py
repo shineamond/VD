@@ -574,6 +574,117 @@ class PrimeVulSourceContextTests(unittest.TestCase):
         sample_id = "primevul_123"
         self.assertEqual(f"snippet_{sample_id}", "snippet_primevul_123")
 
+    def test_repository_context_uses_commit_url_not_benchmark_project_or_drive_folder(self) -> None:
+        self.assertEqual(
+            primevul_source_context.normalize_repository_context(
+                "http://git.ghostscript.com/?p=mupdf.git;a=commitdiff;h=abc"
+            ),
+            "git.ghostscript.com/mupdf",
+        )
+        self.assertEqual(
+            primevul_source_context.normalize_repository_context(
+                "https://github.com/chromium/chromium/commit/abc"
+            ),
+            "github.com/chromium/chromium",
+        )
+        self.assertEqual(
+            primevul_source_context.normalize_repository_context(
+                "https://android.googlesource.com/platform/external/libxml2/+/abc"
+            ),
+            "android.googlesource.com/platform/external/libxml2",
+        )
+        self.assertEqual(
+            primevul_source_context.normalize_repository_context(
+                "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit?id=abc"
+            ),
+            "git.kernel.org/linux/kernel/git/torvalds/linux",
+        )
+        self.assertEqual(
+            primevul_source_context.normalize_repository_context(
+                "https://gitlab.freedesktop.org/cairo/cairo/-/merge_requests/85/diffs?commit_id=abc"
+            ),
+            "gitlab.freedesktop.org/cairo/cairo",
+        )
+        self.assertEqual(
+            primevul_source_context.normalize_repository_context(
+                "https://git.gnome.org/browse/libxml2/commit/?id=abc"
+            ),
+            "git.gnome.org/libxml2",
+        )
+        self.assertEqual(
+            primevul_source_context.normalize_repository_context(
+                "https://github.com/ImageMagick/ImageMagick/commit/abc"
+            ),
+            "github.com/imagemagick/imagemagick",
+        )
+        self.assertEqual(
+            primevul_source_context.normalize_repository_context(
+                "https://android.googlesource.com/platform%2Fframeworks%2Fav/+/abc"
+            ),
+            "android.googlesource.com/platform/frameworks/av",
+        )
+
+    def test_full_file_identity_is_source_blob_not_benchmark_project(self) -> None:
+        source_sha = "a" * 64
+        left = primevul_source_context.stable_id({"source_sha256": source_sha})
+        right = primevul_source_context.stable_id({"source_sha256": source_sha})
+        legacy_left = primevul_source_context.stable_id(
+            {"project": "ghostscript", "source_sha256": source_sha}
+        )
+        legacy_right = primevul_source_context.stable_id(
+            {"project": "mupdf", "source_sha256": source_sha}
+        )
+        self.assertEqual(left, right)
+        self.assertNotEqual(legacy_left, legacy_right)
+
+    def test_build_merges_same_source_blob_across_benchmark_projects(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            canonical_dir, v01_dir, file_root = root / "canonical", root / "v01", root / "files"
+            canonical_dir.mkdir(); v01_dir.mkdir(); (file_root / "mupdf").mkdir(parents=True)
+            code = "int f() {\n  return 1;\n}"
+            source = "// head\n" + code + "\n"
+            source_bytes = source.encode()
+            (file_root / "mupdf" / "123.txt").write_bytes(source_bytes)
+            canonical_rows = [
+                {"id": "primevul_7", "dataset": "primevul", "project": "ghostscript", "commit_id": "a", "code": code, "label": 0, "orig_split": "train", "meta": {}},
+                {"id": "primevul_8", "dataset": "primevul", "project": "mupdf", "commit_id": "b", "code": code, "label": 0, "orig_split": "train", "meta": {}},
+            ]
+            v01_rows = [
+                {"idx": 7, "func_hash": 97, "commit_url": "http://git.ghostscript.com/?p=mupdf.git;a=commit;h=a"},
+                {"idx": 8, "func_hash": 98, "commit_url": "http://git.ghostscript.com/?p=mupdf.git;a=commit;h=b"},
+            ]
+            for split in primevul_source_context.SPLITS:
+                rows = canonical_rows if split == "train" else []
+                (canonical_dir / primevul_source_context.CLASSIFICATION_FILES[split]).write_text(
+                    "".join(json_line(row) for row in rows), encoding="utf-8"
+                )
+                rows = v01_rows if split == "train" else []
+                (v01_dir / primevul_source_context.CLASSIFICATION_FILES[split]).write_text(
+                    "".join(json_line(row) for row in rows), encoding="utf-8"
+                )
+            info = {
+                str(func_hash): {
+                    "local_file_path": f"file_contents/{project}/123.txt",
+                    "project_file_path": "source/pdf/f.c", "file_name": "f.c",
+                    "start_line": 2, "end_line": 4,
+                }
+                for func_hash, project in [(97, "ghostscript"), (98, "mupdf")]
+            }
+            (v01_dir / "file_info.json").write_text(json.dumps(info), encoding="utf-8")
+            tree = {"files": [{"drive_path": "mupdf/123.txt", "sha256": hashlib.sha256(source_bytes).hexdigest(), "size_bytes": len(source_bytes)}]}
+            tree_path = root / "tree.json"; tree_path.write_text(json.dumps(tree), encoding="utf-8")
+            out = root / "out"
+            manifest = primevul_source_context.build(canonical_dir, v01_dir, file_root, tree_path, out)
+            self.assertEqual(manifest["counts"]["source_units"]["full_file"], 1)
+            units = list(primevul_source_context.iter_jsonl(out / "primevul_source_units.jsonl"))
+            contexts = list(primevul_source_context.iter_jsonl(out / "primevul_sample_source_context.jsonl"))
+            self.assertEqual(units[0]["benchmark_projects"], ["ghostscript", "mupdf"])
+            self.assertEqual(units[0]["repository_contexts"], ["git.ghostscript.com/mupdf"])
+            self.assertEqual({row["source_unit_id"] for row in contexts}, {units[0]["source_unit_id"]})
+            self.assertEqual({row["benchmark_project"] for row in contexts}, {"ghostscript", "mupdf"})
+            self.assertEqual({row["repository_scope"] for row in contexts}, {"repository:git.ghostscript.com/mupdf"})
+
     def test_build_uses_unique_basename_fallback(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -604,7 +715,7 @@ class PrimeVulSourceContextTests(unittest.TestCase):
                         "orig_split": "train",
                         "meta": {},
                     }
-                    v01_row = {"idx": 7, "func_hash": 99}
+                    v01_row = {"idx": 7, "func_hash": 99, "commit_url": "https://github.com/acme/repo/commit/abc"}
 
                 canonical_path = (
                     canonical_dir / primevul_source_context.CLASSIFICATION_FILES[split]
@@ -673,6 +784,9 @@ class PrimeVulSourceContextTests(unittest.TestCase):
                 )
             )
             self.assertEqual(contexts[0]["source_mode"], "full_file")
+            self.assertEqual(contexts[0]["benchmark_project"], "demo")
+            self.assertEqual(contexts[0]["repository_context"], "github.com/acme/repo")
+            self.assertEqual(contexts[0]["repository_scope"], "repository:github.com/acme/repo")
             self.assertEqual(contexts[0]["slice_match"], "exact")
             self.assertEqual(contexts[0]["declared_start_line"], 2)
             self.assertEqual(contexts[0]["declared_end_line"], 4)
@@ -687,6 +801,8 @@ class PrimeVulSourceContextTests(unittest.TestCase):
                 )
             )
             self.assertRegex(units[0]["source_unit_id"], r"^file_primevul_[0-9a-f]{16}$")
+            self.assertEqual(units[0]["benchmark_projects"], ["demo"])
+            self.assertEqual(units[0]["repository_contexts"], ["github.com/acme/repo"])
 
             (file_root / "actual" / "123.txt").write_bytes(source_bytes + b"drift")
             with self.assertRaisesRegex(ValueError, "file_contents integrity mismatch"):
