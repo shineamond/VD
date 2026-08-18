@@ -18,6 +18,7 @@ PRIMEVUL_MACRO_AUDIT ?= $(DATA_ROOT)/processed/primevul/macro_audit
 PRIMEVUL_MACRO_TARGET_AUDIT ?= $(DATA_ROOT)/processed/primevul/macro_target_audit
 PRIMEVUL_MACRO_LOCAL_SUFFICIENCY ?= $(DATA_ROOT)/processed/primevul/macro_local_sufficiency
 PRIMEVUL_MACRO_ENVIRONMENT ?= $(DATA_ROOT)/processed/primevul/macro_environment_audit
+PRIMEVUL_MACRO_VIEW ?= $(DATA_ROOT)/processed/primevul/macro_view_selector
 
 .PHONY: check unit smoke golden determinism probe statement-golden statement-determinism update-statement-golden \
 	primevul-release check-primevul-release primevul-v01-release check-primevul-v01-release \
@@ -26,7 +27,7 @@ PRIMEVUL_MACRO_ENVIRONMENT ?= $(DATA_ROOT)/processed/primevul/macro_environment_
 	primevul-macro-extract check-primevul-macro-extract primevul-macro-audit \
 	check-primevul-macro-audit primevul-macro-target-audit check-primevul-macro-target-audit \
 	primevul-macro-local-sufficiency check-primevul-macro-local-sufficiency \
-	primevul-macro-environment-audit check-primevul-macro-environment-audit \
+	primevul-macro-environment-audit check-primevul-macro-environment-audit primevul-macro-view-select check-primevul-macro-view-select \
 	primevul-ingest check-primevul-ingest primevul-macro \
 	check-primevul-macro all clean
 
@@ -161,6 +162,17 @@ check-primevul-macro-environment-audit:
 	@echo "PrimeVul macro environment inference audit determinism: PASS"
 	rm -rf "$(PRIMEVUL_MACRO_ENVIRONMENT).check"
 
+primevul-macro-view-select:
+	python3 pipeline/macro/select_macro_view.py --sample-gates "$(PRIMEVUL_MACRO_TARGET_AUDIT)/sample_gates.jsonl" --target-audit-summary "$(PRIMEVUL_MACRO_TARGET_AUDIT)/summary.json" --sample-sufficiency "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/sample_sufficiency.jsonl" --gate-sufficiency "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/gate_sufficiency.jsonl" --incompatible-partitions "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/incompatible_source_unit_repository_scope_partitions.jsonl" --local-summary "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/summary.json" --environment-summary "$(PRIMEVUL_MACRO_ENVIRONMENT)/summary.json" --output-dir "$(PRIMEVUL_MACRO_VIEW)"
+
+check-primevul-macro-view-select:
+	python3 pipeline/macro/select_macro_view.py --sample-gates "$(PRIMEVUL_MACRO_TARGET_AUDIT)/sample_gates.jsonl" --target-audit-summary "$(PRIMEVUL_MACRO_TARGET_AUDIT)/summary.json" --sample-sufficiency "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/sample_sufficiency.jsonl" --gate-sufficiency "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/gate_sufficiency.jsonl" --incompatible-partitions "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/incompatible_source_unit_repository_scope_partitions.jsonl" --local-summary "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/summary.json" --environment-summary "$(PRIMEVUL_MACRO_ENVIRONMENT)/summary.json" --output-dir "$(PRIMEVUL_MACRO_VIEW).check"
+	cmp "$(PRIMEVUL_MACRO_VIEW)/summary.json" "$(PRIMEVUL_MACRO_VIEW).check/summary.json"
+	cmp "$(PRIMEVUL_MACRO_VIEW)/macro_views.jsonl" "$(PRIMEVUL_MACRO_VIEW).check/macro_views.jsonl"
+	cmp "$(PRIMEVUL_MACRO_VIEW)/sample_view_assignments.jsonl" "$(PRIMEVUL_MACRO_VIEW).check/sample_view_assignments.jsonl"
+	@echo "PrimeVul macro view selector determinism: PASS"
+	rm -rf "$(PRIMEVUL_MACRO_VIEW).check"
+
 # Workflow targets intentionally call standalone stages in order.
 # Individual stage targets above never rebuild their upstream inputs.
 primevul-ingest:
@@ -184,6 +196,7 @@ primevul-macro:
 	$(MAKE) primevul-macro-target-audit
 	$(MAKE) primevul-macro-local-sufficiency
 	$(MAKE) primevul-macro-environment-audit
+	$(MAKE) primevul-macro-view-select
 
 check-primevul-macro:
 	$(MAKE) check-primevul-ingest
@@ -192,6 +205,7 @@ check-primevul-macro:
 	$(MAKE) check-primevul-macro-target-audit
 	$(MAKE) check-primevul-macro-local-sufficiency
 	$(MAKE) check-primevul-macro-environment-audit
+	$(MAKE) check-primevul-macro-view-select
 
 all:
 	tests/joern/scripts/run_all.sh
