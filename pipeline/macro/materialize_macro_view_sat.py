@@ -4,13 +4,30 @@ import argparse
 import hashlib
 import json
 import os
+import sys
+import time
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Iterable
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from pipeline.macro.analyze_local_macro_sufficiency import MacroState
+from pipeline.macro.materialization_resolution import (
+    build_view_formula,
+    builtin_initial_states,
+    language_evidence_from_path,
+    merged_initial_states,
+    outcome_branch_index,
+    outcome_record,
+    resolve_h1_h2_closure,
+)
+
 MATERIALIZER_NAME = "macro_view_sat_materializer"
-MATERIALIZER_VERSION = 1
-SCHEMA_VERSION = 1
+MATERIALIZER_VERSION = 2
+SCHEMA_VERSION = 2
 SPLITS = ("train", "valid", "test")
 CLASSIFICATION_FILES = {split: f"primevul_{split}.jsonl" for split in SPLITS}
 
@@ -127,7 +144,7 @@ def add_line_range(
     mask.update(range(start, end + 1))
 
 
-def view_branch_assignments(view: dict[str, Any]) -> dict[int, int]:
+def view_branch_outcomes(view: dict[str, Any]) -> tuple[dict[int, int | None], list[dict[str, Any]]]:
     conflicts = view.get("branch_assignment_conflict_gate_ids", [])
     if conflicts:
         raise MaterializationError(
@@ -137,19 +154,57 @@ def view_branch_assignments(view: dict[str, Any]) -> dict[int, int]:
         raise MaterializationError(
             f"view {view.get('view_id')} does not assert solver_model_exported=false"
         )
-    assignments: dict[int, int] = {}
+    outcomes: dict[int, int | None] = {}
+    records: list[dict[str, Any]] = []
     for row in view.get("branch_assignments", []):
         gate_id = row.get("gate_id")
+        if not isinstance(gate_id, int):
+            raise MaterializationError("branch assignment gate_id must be an integer")
         branch_index = row.get("branch_index")
-        if not isinstance(gate_id, int) or not isinstance(branch_index, int):
-            raise MaterializationError("branch assignment gate_id/branch_index must be integers")
-        if gate_id in assignments and assignments[gate_id] != branch_index:
+        if not isinstance(branch_index, int) or branch_index < 0:
+            raise MaterializationError("SAT target branch_index must be a non-negative integer")
+        if gate_id in outcomes and outcomes[gate_id] != branch_index:
             raise MaterializationError(f"conflicting branch assignments for gate {gate_id}")
-        assignments[gate_id] = branch_index
-    return assignments
+        outcomes[gate_id] = branch_index
+        records.append(
+            outcome_record(
+                gate_id,
+                branch_index,
+                "target_requirement",
+                ["target_presence_sat"],
+            )
+        )
+    return outcomes, records
 
 
-def materialization_plan(macro_row: dict[str, Any], view: dict[str, Any]) -> dict[str, Any]:
+def resolved_view_branch_outcomes(
+    macro_row: dict[str, Any],
+    view: dict[str, Any],
+    view_formula: Any,
+    target_symbols: set[str],
+    initial_states: dict[str, MacroState] | None = None,
+    initial_state_sources: dict[str, str] | None = None,
+) -> tuple[dict[int, int | None], list[dict[str, Any]]]:
+    outcomes, records = view_branch_outcomes(view)
+    records.extend(
+        resolve_h1_h2_closure(
+            macro_row,
+            outcomes,
+            view_formula,
+            target_symbols,
+            initial_states,
+            initial_state_sources,
+        )
+    )
+    return outcomes, records
+
+def materialization_plan(
+    macro_row: dict[str, Any],
+    view: dict[str, Any],
+    *,
+    resolved_outcomes: dict[int, int | None] | None = None,
+    resolution_records: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     if macro_row.get("source_unit_id") != view.get("source_unit_id"):
         raise MaterializationError("macro row/view source_unit_id mismatch")
     line_count = macro_row.get("line_count")
@@ -159,7 +214,8 @@ def materialization_plan(macro_row: dict[str, Any], view: dict[str, Any]) -> dic
     gates = {gate["gate_id"]: gate for gate in macro_row.get("gates", [])}
     if len(gates) != len(macro_row.get("gates", [])):
         raise MaterializationError("duplicate gate_id in macro row")
-    assignments = view_branch_assignments(view)
+    assignments = dict(resolved_outcomes) if resolved_outcomes is not None else view_branch_outcomes(view)[0]
+    resolution_records = list(resolution_records or [])
     unknown_gate_ids = sorted(set(assignments) - set(gates))
     if unknown_gate_ids:
         raise MaterializationError(f"view assigns unknown gates: {unknown_gate_ids}")
@@ -185,10 +241,12 @@ def materialization_plan(macro_row: dict[str, Any], view: dict[str, Any]) -> dic
             )
         branches = gate.get("branches", [])
         branch_indexes = {branch.get("branch_index") for branch in branches}
-        if selected_branch_index not in branch_indexes:
+        if selected_branch_index is not None and selected_branch_index not in branch_indexes:
             raise MaterializationError(
                 f"gate {gate_id} has no branch index {selected_branch_index}"
             )
+        if selected_branch_index is None and any(branch.get("kind") == "else" for branch in branches):
+            raise MaterializationError(f"gate {gate_id} cannot select no_branch because it has an else branch")
         endif_line = gate.get("endif_line")
         if not isinstance(endif_line, int):
             raise MaterializationError(f"assigned gate {gate_id} has no valid #endif line")
@@ -201,7 +259,7 @@ def materialization_plan(macro_row: dict[str, Any], view: dict[str, Any]) -> dic
                 line_count,
                 f"gate {gate_id} branch directive",
             )
-            if branch.get("branch_index") != selected_branch_index:
+            if selected_branch_index is None or branch.get("branch_index") != selected_branch_index:
                 add_line_range(
                     blank_lines,
                     branch.get("body_start_line"),
@@ -221,6 +279,7 @@ def materialization_plan(macro_row: dict[str, Any], view: dict[str, Any]) -> dic
     return {
         "blank_line_numbers": sorted(blank_lines),
         "materialized_gate_ids": sorted(materialized_gate_ids),
+        "resolved_gate_outcomes": sorted(resolution_records, key=lambda row: row["gate_id"]),
         "unresolved_active_gate_ids": unresolved_active_gate_ids,
         "is_complete": not unresolved_active_gate_ids,
     }
@@ -248,8 +307,13 @@ def materialize_view_text(
     source_text: str,
     macro_row: dict[str, Any],
     view: dict[str, Any],
+    *,
+    resolved_outcomes: dict[int, int | None] | None = None,
+    resolution_records: list[dict[str, Any]] | None = None,
 ) -> tuple[str | None, dict[str, Any]]:
-    plan = materialization_plan(macro_row, view)
+    plan = materialization_plan(
+        macro_row, view, resolved_outcomes=resolved_outcomes, resolution_records=resolution_records
+    )
     if not plan["is_complete"]:
         return None, plan
     return apply_materialization_plan(source_text, macro_row, plan), plan
@@ -304,6 +368,53 @@ def load_macro_rows(path: Path, source_unit_ids: set[str]) -> dict[str, dict[str
     return rows
 
 
+def load_presence_rows(path: Path, sample_ids: set[str]) -> dict[str, dict[str, Any]]:
+    rows: dict[str, dict[str, Any]] = {}
+    for row in iter_jsonl(path):
+        sample_id = row.get("sample_id")
+        if sample_id in sample_ids:
+            if sample_id in rows:
+                raise ValueError(f"duplicate target presence sample_id: {sample_id}")
+            rows[sample_id] = row
+    missing = sorted(sample_ids - set(rows))
+    if missing:
+        raise ValueError(f"target presence rows missing for selected samples: {missing[:5]}")
+    return rows
+
+
+def load_project_paths_by_source_unit(
+    path: Path, source_unit_ids: set[str]
+) -> dict[str, str | None]:
+    values: dict[str, str | None] = {}
+    conflicts: dict[str, set[str]] = defaultdict(set)
+    for row in iter_jsonl(path):
+        source_unit_id = row.get("source_unit_id")
+        if source_unit_id not in source_unit_ids:
+            continue
+        project_path = row.get("project_file_path")
+        if project_path is not None and not isinstance(project_path, str):
+            raise ValueError(f"invalid project_file_path for {source_unit_id}")
+        if source_unit_id not in values:
+            values[source_unit_id] = project_path
+        elif values[source_unit_id] != project_path:
+            conflicts[source_unit_id].update(
+                value for value in (values[source_unit_id], project_path) if isinstance(value, str)
+            )
+    if conflicts:
+        first = sorted(conflicts)[0]
+        raise ValueError(f"source unit has conflicting project paths: {first}: {sorted(conflicts[first])}")
+    return {source_unit_id: values.get(source_unit_id) for source_unit_id in source_unit_ids}
+
+
+def load_builtin_profile(path: Path) -> dict[str, Any]:
+    profile = json.loads(path.read_text())
+    if profile.get("profile") != {"name": "primevul_frontend_builtin_profile", "version": 1}:
+        raise ValueError("requires PrimeVul frontend builtin profile v1")
+    if profile.get("scope", {}).get("host_environment_used") is not False:
+        raise ValueError("builtin profile must assert host_environment_used=false")
+    return profile
+
+
 def load_canonical_codes(canonical_dir: Path, sample_ids: set[str]) -> dict[str, str]:
     if not sample_ids:
         return {}
@@ -354,23 +465,32 @@ def validate_inputs(args: argparse.Namespace) -> dict[str, Any]:
     source_summary = json.loads(args.source_context_manifest.read_text())
     macro_summary = json.loads(args.macro_extract_manifest.read_text())
     sat_summary = json.loads(args.sat_summary.read_text())
+    presence_summary = json.loads(args.presence_summary.read_text())
+    builtin_profile = load_builtin_profile(args.frontend_builtin_profile)
 
     if sat_summary.get("selector") != {"name": "macro_view_sat_selector", "version": 1}:
         raise ValueError("requires SAT macro view selector v1")
+    if presence_summary.get("audit") != {"name": "target_presence_condition_audit", "version": 1}:
+        raise ValueError("requires target presence condition audit v1")
     if sha256_file(args.source_units) != source_summary["outputs"]["source_units"]["sha256"]:
         raise ValueError("source units SHA mismatch")
+    if sha256_file(args.sample_context) != source_summary["outputs"]["sample_context"]["sha256"]:
+        raise ValueError("sample context SHA mismatch")
     if sha256_file(args.macro_index) != macro_summary["output"]["sha256"]:
         raise ValueError("macro index SHA mismatch")
     if sha256_file(args.sat_views) != sat_summary["artifacts"]["sat_macro_views.jsonl"]["sha256"]:
         raise ValueError("SAT views SHA mismatch")
     if sha256_file(args.sat_assignments) != sat_summary["artifacts"]["sat_sample_view_assignments.jsonl"]["sha256"]:
         raise ValueError("SAT assignments SHA mismatch")
+    if sha256_file(args.presence_conditions) != presence_summary["artifacts"]["sample_presence_conditions.jsonl"]["sha256"]:
+        raise ValueError("target presence conditions SHA mismatch")
     return {
         "source_context_manifest": source_summary,
         "macro_extract_manifest": macro_summary,
         "sat_summary": sat_summary,
+        "presence_summary": presence_summary,
+        "builtin_profile": builtin_profile,
     }
-
 
 def output_relative_path(view: dict[str, Any], source_unit: dict[str, Any]) -> Path:
     source_mode = source_unit["source_mode"]
@@ -394,6 +514,27 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     source_unit_ids = {view["source_unit_id"] for view in views}
     source_units = load_source_units(args.source_units, source_unit_ids)
     macro_rows = load_macro_rows(args.macro_index, source_unit_ids)
+    closure_needed_view_ids: set[str] = set()
+    for view in views:
+        base_outcomes, base_records = view_branch_outcomes(view)
+        base_plan = materialization_plan(
+            macro_rows[view["source_unit_id"]],
+            view,
+            resolved_outcomes=base_outcomes,
+            resolution_records=base_records,
+        )
+        if not base_plan["is_complete"]:
+            closure_needed_view_ids.add(view["view_id"])
+    selected_sample_ids = {
+        sample_id
+        for view in views
+        if view["view_id"] in closure_needed_view_ids
+        for sample_id in view.get("selected_sample_ids", [])
+    }
+    presence_rows = load_presence_rows(args.presence_conditions, selected_sample_ids)
+    project_paths = load_project_paths_by_source_unit(args.sample_context, source_unit_ids)
+    builtin_profile = validated["builtin_profile"]
+    builtin_profile_sha256 = sha256_file(args.frontend_builtin_profile)
     snippet_ids = {
         row["source_locator"]["sample_id"]
         for row in source_units.values()
@@ -405,10 +546,13 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     manifest_writer = JsonlStreamWriter(staging_dir / "materialized_views.jsonl")
     counts: Counter[str] = Counter()
     source_mode_counts: Counter[str] = Counter()
+    resolution_counts: Counter[str] = Counter()
+    language_counts: Counter[str] = Counter()
+    counts["views_requiring_h1_h2_h3_closure"] = len(closure_needed_view_ids)
     tree_digest = hashlib.sha256()
 
     source_cache: dict[str, tuple[str, str, str]] = {}
-    for view in views:
+    for view_number, view in enumerate(views, 1):
         source_unit_id = view["source_unit_id"]
         source_unit = source_units[source_unit_id]
         macro_row = macro_rows[source_unit_id]
@@ -423,14 +567,60 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             )
         normalized_source, encoding, normalized_source_sha256 = source_cache[source_unit_id]
 
-        emitted_text, plan = materialize_view_text(normalized_source, macro_row, view)
+        language_evidence = language_evidence_from_path(project_paths.get(source_unit_id), builtin_profile)
+        builtin_states = builtin_initial_states(builtin_profile, language_evidence.language)
+        initial_states, initial_state_sources, hard_macro_state_records = merged_initial_states(
+            view, builtin_states
+        )
+        base_outcomes, base_records = view_branch_outcomes(view)
+        if view["view_id"] not in closure_needed_view_ids:
+            resolved_outcomes, resolution_records = base_outcomes, base_records
+        else:
+            if view_number % 250 == 0:
+                print(
+                    f"MATERIALIZE_PROGRESS view={view_number}/{len(views)} closure_view={view['view_id']} source_unit={source_unit_id}",
+                    file=sys.stderr, flush=True,
+                )
+            selected_rows = [
+                presence_rows[sample_id] for sample_id in view.get("selected_sample_ids", [])
+            ]
+            view_formula, target_symbols = build_view_formula(selected_rows)
+            resolution_started = time.perf_counter()
+            resolved_outcomes, resolution_records = resolved_view_branch_outcomes(
+                macro_row,
+                view,
+                view_formula,
+                target_symbols,
+                initial_states,
+                initial_state_sources,
+            )
+            resolution_elapsed = time.perf_counter() - resolution_started
+            if resolution_elapsed > 1.0:
+                print(
+                    f"MATERIALIZE_SLOW view={view_number} elapsed={resolution_elapsed:.3f}s view_id={view['view_id']} source_unit={source_unit_id} target_symbols={len(target_symbols)}",
+                    file=sys.stderr, flush=True,
+                )
+        emitted_text, plan = materialize_view_text(
+            normalized_source,
+            macro_row,
+            view,
+            resolved_outcomes=resolved_outcomes,
+            resolution_records=resolution_records,
+        )
         selected_sample_count = view.get("selected_sample_count", len(view.get("selected_sample_ids", [])))
         counts["views_considered"] += 1
         counts["selected_samples_considered"] += selected_sample_count
         counts["materialized_gate_assignments"] += len(plan["materialized_gate_ids"])
         counts["unresolved_active_gate_occurrences"] += len(plan["unresolved_active_gate_ids"])
         counts["blanked_line_occurrences"] += len(plan["blank_line_numbers"])
+        counts["resolved_gate_outcomes"] += len(plan["resolved_gate_outcomes"])
+        counts["no_branch_outcomes"] += sum(
+            row.get("outcome") == "no_branch" for row in plan["resolved_gate_outcomes"]
+        )
+        for row in plan["resolved_gate_outcomes"]:
+            resolution_counts[row["resolution"]] += 1
         source_mode_counts[source_unit["source_mode"]] += 1
+        language_counts[language_evidence.language or "unresolved"] += 1
 
         base_manifest = {
             "schema_version": SCHEMA_VERSION,
@@ -441,7 +631,16 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             "selected_sample_ids": view.get("selected_sample_ids", []),
             "selected_sample_count": selected_sample_count,
             "materialized_gate_ids": plan["materialized_gate_ids"],
+            "resolved_gate_outcomes": plan["resolved_gate_outcomes"],
             "unresolved_active_gate_ids": plan["unresolved_active_gate_ids"],
+            "hard_macro_states": hard_macro_state_records,
+            "frontend_builtin_profile": {
+                "sha256": builtin_profile_sha256,
+                "language": language_evidence.language,
+                "project_file_path": language_evidence.project_file_path,
+                "language_resolution_reason": language_evidence.reason,
+                "initial_macro_symbols": sorted(builtin_states),
+            },
             "macro_constraints_not_injected": view.get("macro_constraints", []),
             "remaining_external_unknown_symbols": view.get("remaining_external_unknown_symbols", []),
             "solver_model_exported": False,
@@ -492,7 +691,10 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             "selection_input": "macro_view_selector_sat/v1",
             "partial_run": only_view_ids is not None,
             "requested_view_ids": sorted(only_view_ids) if only_view_ids is not None else None,
+            "resolution_policy": "H0 target SAT requirements -> H1 source-local closure -> H2 SAT entailment -> H3 language-safe frozen builtins, iterated to fixpoint",
             "unresolved_gate_policy": "defer_view; never guess branch and never emit synthetic macro definitions",
+            "no_branch_representation": "outcome=no_branch with branch_index=null; negative branch indexes are invalid",
+            "default_external_undefined_enabled": False,
             "source_newline_normalization": "CRLF_and_CR_to_LF",
             "line_mapping": "identity",
             "parser_layout_finalized": False,
@@ -501,6 +703,8 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         "counts": {
             **dict(sorted(counts.items())),
             "source_mode_views": dict(sorted(source_mode_counts.items())),
+            "resolution_gate_outcomes": dict(sorted(resolution_counts.items())),
+            "frontend_language_views": dict(sorted(language_counts.items())),
         },
         "count_invariants": {
             "all_considered_views_terminal": (
@@ -518,7 +722,11 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             "macro_extract_manifest_sha256": sha256_file(args.macro_extract_manifest),
             "sat_summary_sha256": sha256_file(args.sat_summary),
             "source_units_sha256": sha256_file(args.source_units),
+            "sample_context_sha256": sha256_file(args.sample_context),
             "macro_index_sha256": sha256_file(args.macro_index),
+            "presence_summary_sha256": sha256_file(args.presence_summary),
+            "presence_conditions_sha256": sha256_file(args.presence_conditions),
+            "frontend_builtin_profile_sha256": sha256_file(args.frontend_builtin_profile),
             "sat_views_sha256": sha256_file(args.sat_views),
             "sat_assignments_sha256": sha256_file(args.sat_assignments),
         },
@@ -549,6 +757,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--source-units", type=Path, required=True)
     parser.add_argument("--source-context-manifest", type=Path, required=True)
+    parser.add_argument("--sample-context", type=Path, required=True)
     parser.add_argument("--canonical-dir", type=Path, required=True)
     parser.add_argument("--file-root", type=Path, required=True)
     parser.add_argument("--macro-index", type=Path, required=True)
@@ -556,6 +765,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--sat-views", type=Path, required=True)
     parser.add_argument("--sat-assignments", type=Path, required=True)
     parser.add_argument("--sat-summary", type=Path, required=True)
+    parser.add_argument("--presence-conditions", type=Path, required=True)
+    parser.add_argument("--presence-summary", type=Path, required=True)
+    parser.add_argument("--frontend-builtin-profile", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument(
         "--view-id",

@@ -165,6 +165,35 @@ class MaterializeMacroViewSatTests(unittest.TestCase):
         self.assertEqual(len(m.split_physical_lines_keepends(emitted)), 4)
         self.assertFalse(emitted.endswith("\n"))
 
+    def test_explicit_no_branch_blanks_entire_gate(self) -> None:
+        row = macro_row([gate(1, 2, 5, [branch(0, "if", 2, 3, 4)])])
+        base_view = view([])
+        outcomes = {1: None}
+        records = [{
+            "gate_id": 1,
+            "outcome": "no_branch",
+            "branch_index": None,
+            "resolution": "source_local_closure",
+            "evidence_sources": ["source_local"],
+        }]
+        emitted, plan = m.materialize_view_text(
+            source(), row, base_view, resolved_outcomes=outcomes, resolution_records=records
+        )
+        self.assertIsNotNone(emitted)
+        assert emitted is not None
+        self.assertEqual(emitted.splitlines()[1:5], ["", "", "", ""])
+        self.assertTrue(plan["is_complete"])
+        self.assertEqual(plan["resolved_gate_outcomes"][0]["outcome"], "no_branch")
+
+    def test_negative_branch_index_is_rejected(self) -> None:
+        bad_view = view([])
+        bad_view["branch_assignments"] = [{"gate_id": 1, "branch_index": -1}]
+        with self.assertRaisesRegex(m.MaterializationError, "non-negative"):
+            m.materialization_plan(
+                macro_row([gate(1, 2, 5, [branch(0, "if", 2, 3, 4)])]),
+                bad_view,
+            )
+
     def test_solver_model_exported_view_is_rejected(self) -> None:
         bad_view = view([])
         bad_view["solver_model_exported"] = True

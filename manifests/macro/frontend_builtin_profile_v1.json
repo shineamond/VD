@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "profile": {
+    "name": "primevul_frontend_builtin_profile",
+    "version": 1
+  },
+  "scope": {
+    "policy": "language-only hard builtins; no host, compiler-version, OS, architecture, or project-config inference",
+    "host_environment_used": false,
+    "compiler_common_builtins_enabled": false,
+    "target_platform_builtins_enabled": false,
+    "language_standard_version_assumed": false
+  },
+  "language_resolution": {
+    "evidence": "project_file_path extension from primevul_sample_source_context.jsonl",
+    "extensions": {
+      ".c": "c",
+      ".cc": "cpp",
+      ".cpp": "cpp",
+      ".cxx": "cpp"
+    },
+    "ambiguous_extensions": [
+      ".h"
+    ]
+  },
+  "languages": {
+    "c": {
+      "initial_macro_states": {
+        "__cplusplus": {
+          "kind": "undefined"
+        }
+      }
+    },
+    "cpp": {
+      "initial_macro_states": {
+        "__cplusplus": {
+          "function_like": false,
+          "kind": "defined",
+          "value_raw": null
+        }
+      }
+    }
+  }
+}
