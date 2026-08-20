@@ -21,6 +21,7 @@ PRIMEVUL_MACRO_ENVIRONMENT ?= $(DATA_ROOT)/processed/primevul/macro_environment_
 PRIMEVUL_MACRO_VIEW ?= $(DATA_ROOT)/processed/primevul/macro_view_selector
 PRIMEVUL_MACRO_TARGET_PRESENCE ?= $(DATA_ROOT)/processed/primevul/macro_target_presence_conditions
 PRIMEVUL_MACRO_VIEW_SAT ?= $(DATA_ROOT)/processed/primevul/macro_view_selector_sat
+PRIMEVUL_MACRO_MATERIALIZED_SAT ?= $(DATA_ROOT)/processed/primevul/macro_view_materialized_sat
 
 .PHONY: check unit smoke golden determinism probe statement-golden statement-determinism update-statement-golden \
 	primevul-release check-primevul-release primevul-v01-release check-primevul-v01-release \
@@ -31,6 +32,7 @@ PRIMEVUL_MACRO_VIEW_SAT ?= $(DATA_ROOT)/processed/primevul/macro_view_selector_s
 	primevul-macro-local-sufficiency check-primevul-macro-local-sufficiency \
 	primevul-macro-environment-audit check-primevul-macro-environment-audit primevul-macro-view-select check-primevul-macro-view-select \
 	primevul-macro-target-presence check-primevul-macro-target-presence primevul-macro-view-sat-select check-primevul-macro-view-sat-select \
+	primevul-macro-view-sat-materialize check-primevul-macro-view-sat-materialize \
 	primevul-ingest check-primevul-ingest primevul-macro \
 	check-primevul-macro all clean
 
@@ -197,6 +199,17 @@ check-primevul-macro-view-sat-select:
 	cmp "$(PRIMEVUL_MACRO_VIEW_SAT)/v1_sat_divergences.jsonl" "$(PRIMEVUL_MACRO_VIEW_SAT).check/v1_sat_divergences.jsonl"
 	@echo "PrimeVul SAT macro view selector determinism: PASS"
 	rm -rf "$(PRIMEVUL_MACRO_VIEW_SAT).check"
+
+primevul-macro-view-sat-materialize:
+	python3 pipeline/macro/materialize_macro_view_sat.py --source-units "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_source_units.jsonl" --source-context-manifest "$(PRIMEVUL_SOURCE_CONTEXT)/source_context_manifest.json" --canonical-dir "$(PRIMEVUL_CANONICALIZED)/canonical" --file-root "$(PRIMEVUL_FILE_CONTENTS_ROOT)" --macro-index "$(PRIMEVUL_MACRO_EXTRACT)/macro_index.jsonl" --macro-extract-manifest "$(PRIMEVUL_MACRO_EXTRACT)/macro_extract_manifest.json" --sat-views "$(PRIMEVUL_MACRO_VIEW_SAT)/sat_macro_views.jsonl" --sat-assignments "$(PRIMEVUL_MACRO_VIEW_SAT)/sat_sample_view_assignments.jsonl" --sat-summary "$(PRIMEVUL_MACRO_VIEW_SAT)/summary.json" --output-dir "$(PRIMEVUL_MACRO_MATERIALIZED_SAT)"
+
+check-primevul-macro-view-sat-materialize:
+	python3 pipeline/macro/materialize_macro_view_sat.py --source-units "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_source_units.jsonl" --source-context-manifest "$(PRIMEVUL_SOURCE_CONTEXT)/source_context_manifest.json" --canonical-dir "$(PRIMEVUL_CANONICALIZED)/canonical" --file-root "$(PRIMEVUL_FILE_CONTENTS_ROOT)" --macro-index "$(PRIMEVUL_MACRO_EXTRACT)/macro_index.jsonl" --macro-extract-manifest "$(PRIMEVUL_MACRO_EXTRACT)/macro_extract_manifest.json" --sat-views "$(PRIMEVUL_MACRO_VIEW_SAT)/sat_macro_views.jsonl" --sat-assignments "$(PRIMEVUL_MACRO_VIEW_SAT)/sat_sample_view_assignments.jsonl" --sat-summary "$(PRIMEVUL_MACRO_VIEW_SAT)/summary.json" --output-dir "$(PRIMEVUL_MACRO_MATERIALIZED_SAT).check"
+	cmp "$(PRIMEVUL_MACRO_MATERIALIZED_SAT)/summary.json" "$(PRIMEVUL_MACRO_MATERIALIZED_SAT).check/summary.json"
+	cmp "$(PRIMEVUL_MACRO_MATERIALIZED_SAT)/materialized_views.jsonl" "$(PRIMEVUL_MACRO_MATERIALIZED_SAT).check/materialized_views.jsonl"
+	cmp "$(PRIMEVUL_MACRO_MATERIALIZED_SAT)/_COMPLETE.json" "$(PRIMEVUL_MACRO_MATERIALIZED_SAT).check/_COMPLETE.json"
+	@echo "PrimeVul SAT macro view materialization determinism: PASS"
+	rm -rf "$(PRIMEVUL_MACRO_MATERIALIZED_SAT).check"
 
 # Workflow targets intentionally call standalone stages in order.
 # Individual stage targets above never rebuild their upstream inputs.
