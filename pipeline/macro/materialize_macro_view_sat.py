@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import gc
 import hashlib
 import json
 import os
@@ -22,12 +23,16 @@ from pipeline.macro.materialization_resolution import (
     merged_initial_states,
     outcome_branch_index,
     outcome_record,
+    resolve_a1_external_default_closure,
     resolve_h1_h2_closure,
 )
 
 MATERIALIZER_NAME = "macro_view_sat_materializer"
 MATERIALIZER_VERSION = 2
 SCHEMA_VERSION = 2
+A1_MATERIALIZER_VERSION = 3
+A1_SCHEMA_VERSION = 3
+A1_POLICY = {"name": "canonical_external_default_off", "version": 1}
 SPLITS = ("train", "valid", "test")
 CLASSIFICATION_FILES = {split: f"primevul_{split}.jsonl" for split in SPLITS}
 
@@ -509,6 +514,9 @@ def prepare_staging_dir(output_dir: Path) -> Path:
 
 def build(args: argparse.Namespace) -> dict[str, Any]:
     validated = validate_inputs(args)
+    a1_enabled = bool(args.external_default_undefined)
+    materializer_version = A1_MATERIALIZER_VERSION if a1_enabled else MATERIALIZER_VERSION
+    schema_version = A1_SCHEMA_VERSION if a1_enabled else SCHEMA_VERSION
     only_view_ids = set(args.view_id) if args.view_id else None
     views = load_views(args.sat_views, only_view_ids)
     source_unit_ids = {view["source_unit_id"] for view in views}
@@ -548,6 +556,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     source_mode_counts: Counter[str] = Counter()
     resolution_counts: Counter[str] = Counter()
     language_counts: Counter[str] = Counter()
+    a1_unique_symbols: set[str] = set()
     counts["views_requiring_h1_h2_h3_closure"] = len(closure_needed_view_ids)
     tree_digest = hashlib.sha256()
 
@@ -594,6 +603,28 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
                 initial_states,
                 initial_state_sources,
             )
+            if a1_enabled:
+                hard_plan = materialization_plan(
+                    macro_row,
+                    view,
+                    resolved_outcomes=resolved_outcomes,
+                    resolution_records=resolution_records,
+                )
+                if not hard_plan["is_complete"]:
+                    counts["views_requiring_a1_after_hard_closure"] += 1
+                    counts["samples_requiring_a1_after_hard_closure"] += view.get(
+                        "selected_sample_count", len(view.get("selected_sample_ids", []))
+                    )
+                    resolution_records.extend(
+                        resolve_a1_external_default_closure(
+                            macro_row,
+                            resolved_outcomes,
+                            view_formula,
+                            target_symbols,
+                            initial_states,
+                            initial_state_sources,
+                        )
+                    )
             resolution_elapsed = time.perf_counter() - resolution_started
             if resolution_elapsed > 1.0:
                 print(
@@ -608,6 +639,24 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             resolution_records=resolution_records,
         )
         selected_sample_count = view.get("selected_sample_count", len(view.get("selected_sample_ids", [])))
+        a1_records = [
+            row for row in plan["resolved_gate_outcomes"]
+            if row.get("resolution") == "external_default_undefined"
+        ]
+        default_undefined_symbols = sorted({
+            symbol
+            for row in a1_records
+            for symbol in row.get("assumed_undefined_symbols", [])
+            if isinstance(symbol, str)
+        })
+        if a1_enabled and a1_records:
+            counts["views_with_a1_assumptions"] += 1
+            counts["samples_with_a1_assumptions"] += selected_sample_count
+            counts["a1_gate_outcomes"] += len(a1_records)
+            counts["a1_symbol_assumption_occurrences"] += sum(
+                len(row.get("assumed_undefined_symbols", [])) for row in a1_records
+            )
+            a1_unique_symbols.update(default_undefined_symbols)
         counts["views_considered"] += 1
         counts["selected_samples_considered"] += selected_sample_count
         counts["materialized_gate_assignments"] += len(plan["materialized_gate_ids"])
@@ -623,7 +672,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         language_counts[language_evidence.language or "unresolved"] += 1
 
         base_manifest = {
-            "schema_version": SCHEMA_VERSION,
+            "schema_version": schema_version,
             "view_id": view["view_id"],
             "source_unit_id": source_unit_id,
             "repository_scope": view["repository_scope"],
@@ -653,6 +702,17 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
                 "emitted_line_count": macro_row["line_count"],
             },
         }
+        if a1_enabled:
+            base_manifest.update({
+                "external_default_off_policy": A1_POLICY,
+                "materialization_confidence": (
+                    "canonical_assumption" if a1_records else "hard_only"
+                ),
+                "default_undefined_symbols": default_undefined_symbols,
+                "remaining_external_unknown_symbols_stage": (
+                    "selector_input_before_h1_h2_h3_a1"
+                ),
+            })
         if emitted_text is None:
             counts["deferred_views"] += 1
             counts["deferred_samples"] += selected_sample_count
@@ -674,6 +734,9 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         tree_digest.update(b"\n")
         counts["emitted_views"] += 1
         counts["emitted_samples"] += selected_sample_count
+        if a1_enabled and a1_records:
+            counts["emitted_views_with_a1_assumptions"] += 1
+            counts["emitted_samples_with_a1_assumptions"] += selected_sample_count
         manifest_writer.write({
             **base_manifest,
             "materialization_status": "emitted_complete_branch_materialization",
@@ -681,20 +744,38 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             "emitted_sha256": emitted_sha256,
         })
 
+        # SymPy SAT solves create cyclic graphs that can survive the young-generation
+        # collection performed inside is_sat(). Periodic full collection at a view
+        # boundary prevents old-generation accumulation in long materialization runs.
+        # This is memory hygiene only; no solver state or artifact content depends on it.
+        if view_number % 100 == 0:
+            gc.collect()
+
     manifest_artifact = manifest_writer.close()
+    if a1_enabled:
+        counts["a1_unique_assumed_symbols"] = len(a1_unique_symbols)
+
     summary = {
-        "schema_version": SCHEMA_VERSION,
-        "materializer": {"name": MATERIALIZER_NAME, "version": MATERIALIZER_VERSION},
+        "schema_version": schema_version,
+        "materializer": {"name": MATERIALIZER_NAME, "version": materializer_version},
         "dataset": "primevul",
         "scope": {
             "label_blind": True,
             "selection_input": "macro_view_selector_sat/v1",
             "partial_run": only_view_ids is not None,
             "requested_view_ids": sorted(only_view_ids) if only_view_ids is not None else None,
-            "resolution_policy": "H0 target SAT requirements -> H1 source-local closure -> H2 SAT entailment -> H3 language-safe frozen builtins, iterated to fixpoint",
-            "unresolved_gate_policy": "defer_view; never guess branch and never emit synthetic macro definitions",
+            "resolution_policy": (
+                "H0 target SAT requirements -> H1 source-local closure -> H2 SAT entailment -> H3 language-safe frozen builtins, iterated to fixpoint -> A1 canonical external-default-off for pure external_unknown states"
+                if a1_enabled else
+                "H0 target SAT requirements -> H1 source-local closure -> H2 SAT entailment -> H3 language-safe frozen builtins, iterated to fixpoint"
+            ),
+            "unresolved_gate_policy": (
+                "defer_view after A1 if active gates remain unresolved; conditional-local states and unsupported helper expressions are never defaulted or guessed; never emit synthetic macro definitions"
+                if a1_enabled else
+                "defer_view; never guess branch and never emit synthetic macro definitions"
+            ),
             "no_branch_representation": "outcome=no_branch with branch_index=null; negative branch indexes are invalid",
-            "default_external_undefined_enabled": False,
+            "default_external_undefined_enabled": a1_enabled,
             "source_newline_normalization": "CRLF_and_CR_to_LF",
             "line_mapping": "identity",
             "parser_layout_finalized": False,
@@ -735,6 +816,16 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             "emitted_tree_sha256": tree_digest.hexdigest(),
         },
     }
+    if a1_enabled:
+        summary["scope"]["external_default_off_policy"] = {
+            **A1_POLICY,
+            "applies_only_to": "effective macro states that remain purely external_unknown after H0-H3",
+            "undefined_numeric_semantics": "identifier evaluates to 0 in modeled #if expressions",
+            "conditional_local_state_defaulted": False,
+            "unsupported_helper_expressions_defaulted": False,
+            "repository_or_tu_consensus_used": False,
+            "assumption_provenance": "per-gate assumed_undefined_symbols plus per-view default_undefined_symbols",
+        }
     failed = [name for name, ok in summary["count_invariants"].items() if not ok]
     if failed:
         raise ValueError(f"materialization invariants failed: {failed}")
@@ -753,7 +844,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Materialize SAT-selected macro branch views without guessing unresolved gates"
+        description="Materialize SAT-selected macro branch views with optional canonical external-default-off A1"
     )
     parser.add_argument("--source-units", type=Path, required=True)
     parser.add_argument("--source-context-manifest", type=Path, required=True)
@@ -768,6 +859,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--presence-conditions", type=Path, required=True)
     parser.add_argument("--presence-summary", type=Path, required=True)
     parser.add_argument("--frontend-builtin-profile", type=Path, required=True)
+    parser.add_argument(
+        "--external-default-undefined",
+        action="store_true",
+        help=(
+            "enable A1 canonical external-default-off after H0-H3; only pure external_unknown "
+            "effective states become undefined, while conditional-local and unsupported helper cases defer"
+        ),
+    )
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument(
         "--view-id",

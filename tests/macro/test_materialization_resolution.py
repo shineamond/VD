@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import unittest
 
-from sympy import And, Eq, Gt, Ne, Or
+from sympy import And, Eq, Gt, Ne, Not, Or, S
 
 from pipeline.macro.analyze_local_macro_sufficiency import MacroState
 from pipeline.macro.materialization_resolution import (
     builtin_initial_states,
     language_evidence_from_path,
+    resolve_a1_external_default_closure,
+    resolve_a1_external_default_closure,
     resolve_local_closure,
     resolve_sat_entailment_pass,
 )
@@ -131,6 +133,120 @@ class MaterializationResolutionTests(unittest.TestCase):
         known: dict[int, int | None] = {}
         resolve_local_closure(row, known, builtin_initial_states(profile, "c"))
         self.assertIsNone(known[1])
+
+
+    def test_a1_defaults_pure_external_identifier_to_undefined(self) -> None:
+        branch = condition_branch(0, 2, "DEBUG", ["DEBUG"], ["DEBUG"])
+        row = {"gates": [gate(1, 2, [branch])], "macro_operations": []}
+        known: dict[int, int | None] = {}
+        records = resolve_a1_external_default_closure(row, known, S.true, set())
+        self.assertIsNone(known[1])
+        self.assertEqual(records[0]["resolution"], "external_default_undefined")
+        self.assertEqual(records[0]["assumed_undefined_symbols"], ["DEBUG"])
+        self.assertEqual(records[0]["evidence_sources"], ["external_default_undefined"])
+
+    def test_a1_does_not_default_conditional_local_state(self) -> None:
+        parent = gate(1, 1, [condition_branch(0, 1, "PARENT", ["PARENT"], ["PARENT"])], endif_line=4)
+        child = gate(2, 5, [condition_branch(0, 5, "X", ["X"], ["X"])], endif_line=7)
+        row = {
+            "gates": [parent, child],
+            "macro_operations": [{
+                "name": "X",
+                "kind": "define",
+                "line": 2,
+                "end_line": 2,
+                "value_raw": "1",
+                "function_like": False,
+                "gate_path": [{"gate_id": 1, "branch_index": 0}],
+            }],
+        }
+        known: dict[int, int | None] = {}
+        # Gate 1 is pure external and can default off. Its branch becomes inactive,
+        # after which X is once again purely external at gate 2 and can default off.
+        records = resolve_a1_external_default_closure(row, known, S.true, set())
+        self.assertIsNone(known[1])
+        self.assertIsNone(known[2])
+        self.assertEqual([r["resolution"] for r in records], [
+            "external_default_undefined", "external_default_undefined"
+        ])
+
+        # Before the parent is resolved, X itself is conditional-local and must not
+        # be converted to undefined merely because an external state is possible.
+        known2: dict[int, int | None] = {}
+        row2 = {"gates": [child], "macro_operations": row["macro_operations"]}
+        # Reference to unresolved parent keeps the operation conditional even though
+        # gate 1 is not part of row2's gate list; test the effective-state primitive.
+        from pipeline.macro.materialization_resolution import resolve_effective_macro_state
+        resolved = resolve_effective_macro_state(
+            row["macro_operations"], "X", 5, known2, default_external_undefined=True
+        )
+        self.assertIsNone(resolved.state)
+        self.assertIn("external_unknown", resolved.evidence_sources)
+        self.assertIn("source_local", resolved.evidence_sources)
+
+    def test_a1_leaves_opaque_helper_call_unresolved(self) -> None:
+        branch = condition_branch(0, 2, "IS_ENABLED(CONFIG_X)", ["IS_ENABLED", "(", "CONFIG_X", ")"], ["IS_ENABLED", "CONFIG_X"])
+        branch["condition_class"] = "helper_like_call"
+        branch["condition_features"]["has_helper_call"] = True
+        row = {"gates": [gate(1, 2, [branch])], "macro_operations": []}
+        known: dict[int, int | None] = {}
+        records = resolve_a1_external_default_closure(row, known, S.true, set())
+        self.assertEqual(records, [])
+        self.assertNotIn(1, known)
+
+    def test_a1_rejects_default_that_conflicts_with_target_formula(self) -> None:
+        branch = condition_branch(0, 2, "X", ["X"], ["X"])
+        row = {"gates": [gate(1, 2, [branch])], "macro_operations": []}
+        known: dict[int, int | None] = {}
+        formula = And(dvar("X"), Gt(vvar("X"), 3))
+        records = resolve_a1_external_default_closure(row, known, formula, {"X"})
+        self.assertEqual(records, [])
+        self.assertNotIn(1, known)
+
+    def test_a1_accepts_target_compatible_default(self) -> None:
+        branch = condition_branch(0, 2, "defined(X)", ["defined", "(", "X", ")"], ["X"])
+        row = {"gates": [gate(1, 2, [branch])], "macro_operations": []}
+        known: dict[int, int | None] = {}
+        formula = Or(Not(dvar("X")), Eq(vvar("X"), 0))
+        records = resolve_a1_external_default_closure(row, known, formula, {"X"})
+        self.assertIsNone(known[1])
+        self.assertEqual(records[0]["assumed_undefined_symbols"], ["X"])
+
+    def test_a1_parent_reopens_h1_source_local_closure(self) -> None:
+        parent = gate(1, 1, [condition_branch(0, 1, "EXT", ["EXT"], ["EXT"])], endif_line=4)
+        child = gate(2, 5, [condition_branch(0, 5, "X", ["X"], ["X"])], endif_line=7)
+        row = {
+            "gates": [parent, child],
+            "macro_operations": [
+                {
+                    "name": "X",
+                    "kind": "define",
+                    "line": 2,
+                    "end_line": 2,
+                    "value_raw": "1",
+                    "function_like": False,
+                    "gate_path": [{"gate_id": 1, "branch_index": 0}],
+                },
+                {
+                    "name": "X",
+                    "kind": "define",
+                    "line": 4,
+                    "end_line": 4,
+                    "value_raw": "1",
+                    "function_like": False,
+                    "gate_path": [],
+                },
+            ],
+        }
+        # Parent defaults to no-branch. The unconditional define at line 4 then
+        # makes the later child hard-resolvable in the same A1/H1 fixpoint.
+        known: dict[int, int | None] = {}
+        records = resolve_a1_external_default_closure(row, known, S.true, set())
+        self.assertIsNone(known[1])
+        self.assertEqual(known[2], 0)
+        by_gate = {record["gate_id"]: record for record in records}
+        self.assertEqual(by_gate[1]["resolution"], "external_default_undefined")
+        self.assertEqual(by_gate[2]["resolution"], "source_local_closure")
 
     def test_language_resolution_is_extension_only(self) -> None:
         profile = {"language_resolution": {"extensions": {".c": "c", ".cpp": "cpp"}}}

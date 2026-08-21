@@ -41,14 +41,19 @@ def outcome_record(
     branch_index: int | None,
     resolution: str,
     evidence_sources: Iterable[str] = (),
+    assumed_undefined_symbols: Iterable[str] = (),
 ) -> dict[str, Any]:
-    return {
+    row = {
         "gate_id": gate_id,
         "outcome": "no_branch" if branch_index is None else "branch",
         "branch_index": branch_index,
         "resolution": resolution,
         "evidence_sources": sorted(set(evidence_sources)),
     }
+    assumed = sorted(set(assumed_undefined_symbols))
+    if assumed:
+        row["assumed_undefined_symbols"] = assumed
+    return row
 
 
 def outcome_branch_index(row: dict[str, Any]) -> int | None:
@@ -93,6 +98,7 @@ def resolve_effective_macro_state(
     initial_state_sources: dict[str, str] | None = None,
     *,
     exclude_gate_id: int | None = None,
+    default_external_undefined: bool = False,
 ) -> EffectiveMacroState:
     initial_states = initial_states or {}
     initial_state_sources = initial_state_sources or {}
@@ -121,6 +127,8 @@ def resolve_effective_macro_state(
         else:
             states.setdefault(state, set()).add("source_local")
 
+    if len(states) == 1 and external in states and default_external_undefined:
+        return EffectiveMacroState(MacroState("undefined"), ("external_default_undefined",))
     if len(states) != 1 or external in states:
         evidence = sorted({source for sources in states.values() for source in sources})
         return EffectiveMacroState(None, tuple(evidence))
@@ -140,14 +148,17 @@ def evaluate_branch_condition_locally(
     known_outcomes: dict[int, int | None],
     initial_states: dict[str, MacroState] | None = None,
     initial_state_sources: dict[str, str] | None = None,
-) -> tuple[bool | None, set[str]]:
+    *,
+    default_external_undefined: bool = False,
+) -> tuple[bool | None, set[str], set[str]]:
     tokens = branch.get("condition_tokens")
     directive_line = branch.get("directive_start_line")
     if not isinstance(tokens, list) or not isinstance(directive_line, int):
-        return None, set()
+        return None, set(), set()
 
     parser_states: dict[str, MacroState | object] = {}
     evidence_sources: set[str] = set()
+    assumed_undefined_symbols: set[str] = set()
     for symbol in branch_symbols(branch):
         resolved = resolve_effective_macro_state(
             operations,
@@ -157,19 +168,22 @@ def evaluate_branch_condition_locally(
             initial_states,
             initial_state_sources,
             exclude_gate_id=gate_id,
+            default_external_undefined=default_external_undefined,
         )
         if resolved.state is None:
             parser_states[symbol] = UNKNOWN
         else:
             parser_states[symbol] = resolved.state
             evidence_sources.update(resolved.evidence_sources)
+            if "external_default_undefined" in resolved.evidence_sources:
+                assumed_undefined_symbols.add(symbol)
 
     value = ExpressionParser(tokens, parser_states).parse()
     if value is UNKNOWN:
-        return None, evidence_sources
+        return None, evidence_sources, assumed_undefined_symbols
     if not isinstance(value, int):
-        return None, evidence_sources
-    return value != 0, evidence_sources
+        return None, evidence_sources, assumed_undefined_symbols
+    return value != 0, evidence_sources, assumed_undefined_symbols
 
 
 def evaluate_gate_locally(
@@ -178,25 +192,30 @@ def evaluate_gate_locally(
     known_outcomes: dict[int, int | None],
     initial_states: dict[str, MacroState] | None = None,
     initial_state_sources: dict[str, str] | None = None,
-) -> tuple[int | None | object, set[str]]:
+    *,
+    default_external_undefined: bool = False,
+) -> tuple[int | None | object, set[str], set[str]]:
     evidence_sources: set[str] = set()
+    assumed_undefined_symbols: set[str] = set()
     for branch in sorted(gate.get("branches", []), key=lambda row: row["branch_index"]):
         if branch.get("kind") == "else":
-            return branch["branch_index"], evidence_sources
-        result, sources = evaluate_branch_condition_locally(
+            return branch["branch_index"], evidence_sources, assumed_undefined_symbols
+        result, sources, assumed = evaluate_branch_condition_locally(
             branch,
             gate["gate_id"],
             operations,
             known_outcomes,
             initial_states,
             initial_state_sources,
+            default_external_undefined=default_external_undefined,
         )
         evidence_sources.update(sources)
+        assumed_undefined_symbols.update(assumed)
         if result is None:
-            return UNKNOWN, evidence_sources
+            return UNKNOWN, evidence_sources, assumed_undefined_symbols
         if result:
-            return branch["branch_index"], evidence_sources
-    return None, evidence_sources
+            return branch["branch_index"], evidence_sources, assumed_undefined_symbols
+    return None, evidence_sources, assumed_undefined_symbols
 
 
 def enclosing_parent_branch_index(
@@ -241,6 +260,8 @@ def resolve_local_closure(
     known_outcomes: dict[int, int | None],
     initial_states: dict[str, MacroState] | None = None,
     initial_state_sources: dict[str, str] | None = None,
+    *,
+    default_external_undefined: bool = False,
 ) -> list[dict[str, Any]]:
     gates_by_id = {gate["gate_id"]: gate for gate in macro_row.get("gates", [])}
     operations = list(macro_row.get("macro_operations", []))
@@ -255,18 +276,21 @@ def resolve_local_closure(
             gate_id = gate["gate_id"]
             if gate_id in known_outcomes or not gate_is_definitely_active(gate, gates_by_id, known_outcomes):
                 continue
-            outcome, evidence = evaluate_gate_locally(
+            outcome, evidence, assumed_undefined_symbols = evaluate_gate_locally(
                 gate,
                 operations,
                 known_outcomes,
                 initial_states,
                 initial_state_sources,
+                default_external_undefined=default_external_undefined,
             )
             if outcome is UNKNOWN:
                 continue
             assert outcome is None or isinstance(outcome, int)
             known_outcomes[gate_id] = outcome
-            if "source_local" in evidence:
+            if "external_default_undefined" in evidence:
+                resolution = "external_default_undefined"
+            elif "source_local" in evidence:
                 resolution = "source_local_closure"
             elif "target_presence_sat" in evidence:
                 resolution = "entailed_macro_state"
@@ -274,9 +298,126 @@ def resolve_local_closure(
                 resolution = "frontend_builtin_profile"
             else:
                 resolution = "source_local_closure"
-            records.append(outcome_record(gate_id, outcome, resolution, evidence))
+            records.append(
+                outcome_record(
+                    gate_id,
+                    outcome,
+                    resolution,
+                    evidence,
+                    assumed_undefined_symbols if resolution == "external_default_undefined" else (),
+                )
+            )
             changed = True
     return records
+
+
+def resolve_a1_external_default_closure(
+    macro_row: dict[str, Any],
+    known_outcomes: dict[int, int | None],
+    view_formula: Any,
+    target_symbols: set[str],
+    initial_states: dict[str, MacroState] | None = None,
+    initial_state_sources: dict[str, str] | None = None,
+) -> list[dict[str, Any]]:
+    """Apply A1 and hard-local consequences in one ordered fixpoint.
+
+    Each definitely-active unresolved gate is first evaluated with hard evidence only.
+    Only if that remains unknown is canonical external-default-off attempted. This lets
+    an A1-selected parent activate downstream source-local #define/#undef operations
+    without running a separate whole-file H1 closure between A1 passes.
+
+    Only effective states that are purely external unknown are defaulted. Conditional
+    source-local states, target/builtin initial states, and unsupported helper calls
+    remain unresolved. Accepted assumptions are accumulated and checked jointly
+    against the selected-view target formula so A1 can never override H0/H2.
+    """
+    gates_by_id = {gate["gate_id"]: gate for gate in macro_row.get("gates", [])}
+    operations = list(macro_row.get("macro_operations", []))
+    accepted_assumptions: set[str] = set()
+    records: list[dict[str, Any]] = []
+    ordered_gates = sorted(
+        gates_by_id.values(),
+        key=lambda row: (row.get("if_directive_line", 0), row.get("depth", 0), row["gate_id"]),
+    )
+
+    while True:
+        changed = False
+        for gate in ordered_gates:
+            gate_id = gate["gate_id"]
+            if gate_id in known_outcomes or not gate_is_definitely_active(gate, gates_by_id, known_outcomes):
+                continue
+
+            hard_outcome, hard_evidence, _hard_assumed = evaluate_gate_locally(
+                gate,
+                operations,
+                known_outcomes,
+                initial_states,
+                initial_state_sources,
+                default_external_undefined=False,
+            )
+            if hard_outcome is not UNKNOWN:
+                assert hard_outcome is None or isinstance(hard_outcome, int)
+                known_outcomes[gate_id] = hard_outcome
+                if "source_local" in hard_evidence:
+                    resolution = "source_local_closure"
+                elif "target_presence_sat" in hard_evidence:
+                    resolution = "entailed_macro_state"
+                elif "frontend_builtin_profile" in hard_evidence:
+                    resolution = "frontend_builtin_profile"
+                else:
+                    resolution = "source_local_closure"
+                records.append(outcome_record(gate_id, hard_outcome, resolution, hard_evidence))
+                changed = True
+                continue
+
+            outcome, evidence, assumed = evaluate_gate_locally(
+                gate,
+                operations,
+                known_outcomes,
+                initial_states,
+                initial_state_sources,
+                default_external_undefined=True,
+            )
+            if outcome is UNKNOWN or "external_default_undefined" not in evidence:
+                continue
+            assert outcome is None or isinstance(outcome, int)
+
+            candidate_assumptions = accepted_assumptions | assumed
+            target_assumptions = sorted(candidate_assumptions & target_symbols)
+            constraints = [
+                constraint
+                for symbol in target_assumptions
+                for constraint in macro_state_constraints(symbol, MacroState("undefined"))
+            ]
+            if constraints and not is_sat(And(view_formula, *constraints)):
+                continue
+
+            if gate_condition_symbols(gate) & target_symbols:
+                guards, _encoded_terms = gate_guard_formulas(gate)
+                selected_guard = next(
+                    (guard for branch_index, guard in guards if branch_index == outcome),
+                    None,
+                )
+                if selected_guard is None:
+                    continue
+                if not is_sat(And(view_formula, *constraints, selected_guard)):
+                    continue
+
+            known_outcomes[gate_id] = outcome
+            accepted_assumptions.update(assumed)
+            records.append(
+                outcome_record(
+                    gate_id,
+                    outcome,
+                    "external_default_undefined",
+                    evidence,
+                    assumed,
+                )
+            )
+            changed = True
+
+        if not changed:
+            return records
 
 
 def macro_state_constraints(symbol: str, state: MacroState) -> list[Any]:
