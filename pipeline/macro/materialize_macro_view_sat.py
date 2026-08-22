@@ -25,6 +25,7 @@ from pipeline.macro.materialization_resolution import (
     outcome_record,
     resolve_a1_external_default_closure,
     resolve_h1_h2_closure,
+    resolve_h4_source_helper_closure,
 )
 
 MATERIALIZER_NAME = "macro_view_sat_materializer"
@@ -32,6 +33,9 @@ MATERIALIZER_VERSION = 2
 SCHEMA_VERSION = 2
 A1_MATERIALIZER_VERSION = 3
 A1_SCHEMA_VERSION = 3
+H4_A1_MATERIALIZER_VERSION = 4
+H4_A1_SCHEMA_VERSION = 4
+H4_POLICY = {"name": "exact_source_helper_semantics", "version": 1}
 A1_POLICY = {"name": "canonical_external_default_off", "version": 1}
 SPLITS = ("train", "valid", "test")
 CLASSIFICATION_FILES = {split: f"primevul_{split}.jsonl" for split in SPLITS}
@@ -189,6 +193,8 @@ def resolved_view_branch_outcomes(
     target_symbols: set[str],
     initial_states: dict[str, MacroState] | None = None,
     initial_state_sources: dict[str, str] | None = None,
+    *,
+    source_helper_semantics_enabled: bool = False,
 ) -> tuple[dict[int, int | None], list[dict[str, Any]]]:
     outcomes, records = view_branch_outcomes(view)
     records.extend(
@@ -201,6 +207,17 @@ def resolved_view_branch_outcomes(
             initial_state_sources,
         )
     )
+    if source_helper_semantics_enabled:
+        records.extend(
+            resolve_h4_source_helper_closure(
+                macro_row,
+                outcomes,
+                view_formula,
+                target_symbols,
+                initial_states,
+                initial_state_sources,
+            )
+        )
     return outcomes, records
 
 def materialization_plan(
@@ -515,9 +532,22 @@ def prepare_staging_dir(output_dir: Path) -> Path:
 def build(args: argparse.Namespace) -> dict[str, Any]:
     validated = validate_inputs(args)
     a1_enabled = bool(args.external_default_undefined)
-    materializer_version = A1_MATERIALIZER_VERSION if a1_enabled else MATERIALIZER_VERSION
-    schema_version = A1_SCHEMA_VERSION if a1_enabled else SCHEMA_VERSION
-    only_view_ids = set(args.view_id) if args.view_id else None
+    h4_enabled = bool(args.source_helper_semantics)
+    if h4_enabled and not a1_enabled:
+        materializer_version = H4_A1_MATERIALIZER_VERSION
+        schema_version = H4_A1_SCHEMA_VERSION
+    elif h4_enabled and a1_enabled:
+        materializer_version = H4_A1_MATERIALIZER_VERSION
+        schema_version = H4_A1_SCHEMA_VERSION
+    else:
+        materializer_version = A1_MATERIALIZER_VERSION if a1_enabled else MATERIALIZER_VERSION
+        schema_version = A1_SCHEMA_VERSION if a1_enabled else SCHEMA_VERSION
+    requested_view_ids = set(args.view_id)
+    if args.view_id_file is not None:
+        requested_view_ids.update(
+            line.strip() for line in args.view_id_file.read_text().splitlines() if line.strip()
+        )
+    only_view_ids = requested_view_ids or None
     views = load_views(args.sat_views, only_view_ids)
     source_unit_ids = {view["source_unit_id"] for view in views}
     source_units = load_source_units(args.source_units, source_unit_ids)
@@ -602,6 +632,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
                 target_symbols,
                 initial_states,
                 initial_state_sources,
+                source_helper_semantics_enabled=h4_enabled,
             )
             if a1_enabled:
                 hard_plan = materialization_plan(
@@ -623,6 +654,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
                             target_symbols,
                             initial_states,
                             initial_state_sources,
+                            allow_source_helpers=h4_enabled,
                         )
                     )
             resolution_elapsed = time.perf_counter() - resolution_started
@@ -631,6 +663,21 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
                     f"MATERIALIZE_SLOW view={view_number} elapsed={resolution_elapsed:.3f}s view_id={view['view_id']} source_unit={source_unit_id} target_symbols={len(target_symbols)}",
                     file=sys.stderr, flush=True,
                 )
+        evidence_path = project_paths.get(source_unit_id)
+        if evidence_path is None:
+            locator = source_unit.get("source_locator", {})
+            if isinstance(locator.get("path"), str):
+                evidence_path = locator["path"]
+            elif isinstance(locator.get("sample_id"), str):
+                evidence_path = f"canonical_sample:{locator['sample_id']}"
+        for resolution_row in resolution_records:
+            for helper_row in resolution_row.get("source_helper_semantics", []):
+                helper_row.update({
+                    "repository_scope": view["repository_scope"],
+                    "source_unit_id": source_unit_id,
+                    "evidence_path": evidence_path,
+                })
+
         emitted_text, plan = materialize_view_text(
             normalized_source,
             macro_row,
@@ -702,6 +749,8 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
                 "emitted_line_count": macro_row["line_count"],
             },
         }
+        if h4_enabled:
+            base_manifest["source_helper_semantics_policy"] = H4_POLICY
         if a1_enabled:
             base_manifest.update({
                 "external_default_off_policy": A1_POLICY,
@@ -765,9 +814,17 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             "partial_run": only_view_ids is not None,
             "requested_view_ids": sorted(only_view_ids) if only_view_ids is not None else None,
             "resolution_policy": (
-                "H0 target SAT requirements -> H1 source-local closure -> H2 SAT entailment -> H3 language-safe frozen builtins, iterated to fixpoint -> A1 canonical external-default-off for pure external_unknown states"
+                (
+                    "H0 target SAT requirements -> H1 source-local closure -> H2 SAT entailment -> H3 language-safe frozen builtins -> H4 exact source-backed macro/helper expansion, iterated with hard closure -> A1 canonical external-default-off for pure external_unknown states"
+                    if h4_enabled else
+                    "H0 target SAT requirements -> H1 source-local closure -> H2 SAT entailment -> H3 language-safe frozen builtins, iterated to fixpoint -> A1 canonical external-default-off for pure external_unknown states"
+                )
                 if a1_enabled else
-                "H0 target SAT requirements -> H1 source-local closure -> H2 SAT entailment -> H3 language-safe frozen builtins, iterated to fixpoint"
+                (
+                    "H0 target SAT requirements -> H1 source-local closure -> H2 SAT entailment -> H3 language-safe frozen builtins -> H4 exact source-backed macro/helper expansion, iterated with hard closure"
+                    if h4_enabled else
+                    "H0 target SAT requirements -> H1 source-local closure -> H2 SAT entailment -> H3 language-safe frozen builtins, iterated to fixpoint"
+                )
             ),
             "unresolved_gate_policy": (
                 "defer_view after A1 if active gates remain unresolved; conditional-local states and unsupported helper expressions are never defaulted or guessed; never emit synthetic macro definitions"
@@ -816,10 +873,18 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
             "emitted_tree_sha256": tree_digest.hexdigest(),
         },
     }
+    if h4_enabled:
+        summary["scope"]["source_helper_semantics_policy"] = {
+            **H4_POLICY,
+            "evidence": "exact source-local macro lifecycle plus exact replacement text",
+            "repository_or_tu_consensus_used": False,
+            "helper_name_semantics_inferred": False,
+            "a1_conditioned_definition_applicability_preserves_assumption_provenance": True,
+        }
     if a1_enabled:
         summary["scope"]["external_default_off_policy"] = {
             **A1_POLICY,
-            "applies_only_to": "effective macro states that remain purely external_unknown after H0-H3",
+            "applies_only_to": ("effective macro states that remain purely external_unknown after H0-H4" if h4_enabled else "effective macro states that remain purely external_unknown after H0-H3"),
             "undefined_numeric_semantics": "identifier evaluates to 0 in modeled #if expressions",
             "conditional_local_state_defaulted": False,
             "unsupported_helper_expressions_defaulted": False,
@@ -867,12 +932,25 @@ def parse_args() -> argparse.Namespace:
             "effective states become undefined, while conditional-local and unsupported helper cases defer"
         ),
     )
+    parser.add_argument(
+        "--source-helper-semantics",
+        action="store_true",
+        help=(
+            "enable H4 exact source-backed function-like macro expansion; helper applicability must be "
+            "proved from the source-local macro lifecycle and never inferred from helper names"
+        ),
+    )
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument(
         "--view-id",
         action="append",
         default=[],
         help="materialize only this SAT view ID; repeatable and intended for deterministic subset validation",
+    )
+    parser.add_argument(
+        "--view-id-file",
+        type=Path,
+        help="materialize only SAT view IDs listed one per line; intended for deterministic residual overlays",
     )
     return parser.parse_args()
 

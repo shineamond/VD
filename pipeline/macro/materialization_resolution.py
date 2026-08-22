@@ -9,10 +9,13 @@ from sympy import And, Eq, Not, Or, S
 
 from pipeline.macro.analyze_local_macro_sufficiency import (
     ExpressionParser,
+    IDENT_RE,
     MacroState,
     UNKNOWN,
+    VALUE_TOKEN_RE,
     operation_state,
     parse_integer_literal,
+    tokenize_value_expression,
 )
 from pipeline.macro.select_macro_view_sat import (
     dvar,
@@ -42,6 +45,7 @@ def outcome_record(
     resolution: str,
     evidence_sources: Iterable[str] = (),
     assumed_undefined_symbols: Iterable[str] = (),
+    source_helper_evidence: Iterable[dict[str, Any]] = (),
 ) -> dict[str, Any]:
     row = {
         "gate_id": gate_id,
@@ -53,6 +57,16 @@ def outcome_record(
     assumed = sorted(set(assumed_undefined_symbols))
     if assumed:
         row["assumed_undefined_symbols"] = assumed
+    helper_rows = list(source_helper_evidence)
+    if helper_rows:
+        unique_helper_rows = {
+            json.dumps(item, sort_keys=True, separators=(",", ":")): item
+            for item in helper_rows
+        }
+        row["source_helper_semantics"] = sorted(
+            unique_helper_rows.values(),
+            key=lambda item: (item.get("macro", item.get("helper", "")), item.get("definition_sha256", ""), item.get("definition_line", -1)),
+        )
     return row
 
 
@@ -136,6 +150,269 @@ def resolve_effective_macro_state(
     return EffectiveMacroState(MacroState(*state_tuple), tuple(sorted(sources)))
 
 
+
+def source_helper_definition_sha256(
+    name: str, parameters_raw: str | None, value_raw: str | None, *, function_like: bool = True
+) -> str:
+    import hashlib
+
+    payload = json.dumps(
+        {
+            "function_like": function_like,
+            "name": name,
+            "parameters_raw": parameters_raw,
+            "value_raw": value_raw,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode()
+    return hashlib.sha256(payload).hexdigest()
+
+
+def effective_function_macro_definition(
+    operations: list[dict[str, Any]],
+    name: str,
+    before_line: int,
+    known_outcomes: dict[int, int | None],
+    *,
+    exclude_gate_id: int | None = None,
+) -> dict[str, Any] | None:
+    candidates: dict[tuple[str, str | None, str | None], dict[str, Any] | None] = {
+        ("external_unknown", None, None): None
+    }
+    for operation in operations:
+        if operation.get("name") != name or operation.get("line", 0) >= before_line:
+            continue
+        activation = operation_activation(
+            operation, known_outcomes, exclude_gate_id=exclude_gate_id
+        )
+        if activation == "inactive":
+            continue
+        if operation.get("kind") == "undef":
+            identity = ("undefined", None, None)
+            value = None
+        elif operation.get("kind") == "define" and operation.get("function_like"):
+            identity = (
+                "source_define",
+                operation.get("parameters_raw"),
+                operation.get("value_raw"),
+            )
+            value = operation
+        else:
+            identity = (
+                "source_object_define",
+                operation.get("parameters_raw"),
+                operation.get("value_raw"),
+            )
+            value = None
+        if activation == "active":
+            candidates = {identity: value}
+        else:
+            candidates.setdefault(identity, value)
+    if len(candidates) != 1:
+        return None
+    identity, operation = next(iter(candidates.items()))
+    if identity[0] != "source_define" or operation is None:
+        return None
+    return operation
+
+
+def effective_object_macro_definition(
+    operations: list[dict[str, Any]],
+    name: str,
+    before_line: int,
+    known_outcomes: dict[int, int | None],
+    *,
+    exclude_gate_id: int | None = None,
+) -> dict[str, Any] | None:
+    candidates: dict[tuple[str, str | None, str | None], dict[str, Any] | None] = {
+        ("external_unknown", None, None): None
+    }
+    for operation in operations:
+        if operation.get("name") != name or operation.get("line", 0) >= before_line:
+            continue
+        activation = operation_activation(
+            operation, known_outcomes, exclude_gate_id=exclude_gate_id
+        )
+        if activation == "inactive":
+            continue
+        if operation.get("kind") == "undef":
+            identity = ("undefined", None, None)
+            value = None
+        elif operation.get("kind") == "define" and not operation.get("function_like"):
+            identity = ("source_object_define", None, operation.get("value_raw"))
+            value = operation
+        else:
+            identity = (
+                "source_function_define",
+                operation.get("parameters_raw"),
+                operation.get("value_raw"),
+            )
+            value = None
+        if activation == "active":
+            candidates = {identity: value}
+        else:
+            candidates.setdefault(identity, value)
+    if len(candidates) != 1:
+        return None
+    identity, operation = next(iter(candidates.items()))
+    if identity[0] != "source_object_define" or operation is None:
+        return None
+    return operation
+
+
+def tokenize_source_macro_replacement(value: str) -> list[str] | None:
+    text = value.strip()
+    if not text:
+        return []
+    tokens: list[str] = []
+    position = 0
+    while position < len(text):
+        if text[position].isspace():
+            position += 1
+            continue
+        if text[position] == ",":
+            tokens.append(",")
+            position += 1
+            continue
+        match = VALUE_TOKEN_RE.match(text, position)
+        if match is None:
+            return None
+        tokens.append(match.group(0))
+        position = match.end()
+    return tokens
+
+
+def parse_function_macro_parameters(parameters_raw: str | None) -> list[str] | None:
+    if parameters_raw is None:
+        return None
+    text = parameters_raw.strip()
+    if not text:
+        return []
+    parameters = [part.strip() for part in text.split(",")]
+    if not parameters or any(IDENT_RE.fullmatch(parameter) is None for parameter in parameters):
+        return None
+    return parameters
+
+
+def parse_call_arguments(tokens: list[str], open_index: int) -> tuple[list[list[str]], int] | None:
+    if open_index >= len(tokens) or tokens[open_index] != "(":
+        return None
+    arguments: list[list[str]] = [[]]
+    depth = 1
+    index = open_index + 1
+    while index < len(tokens):
+        token = tokens[index]
+        if token == "(":
+            depth += 1
+            arguments[-1].append(token)
+        elif token == ")":
+            depth -= 1
+            if depth == 0:
+                if len(arguments) == 1 and not arguments[0]:
+                    arguments = []
+                return arguments, index + 1
+            if depth < 0:
+                return None
+            arguments[-1].append(token)
+        elif token == "," and depth == 1:
+            arguments.append([])
+        else:
+            arguments[-1].append(token)
+        index += 1
+    return None
+
+
+def expand_exact_source_helpers(
+    tokens: list[str],
+    operations: list[dict[str, Any]],
+    before_line: int,
+    known_outcomes: dict[int, int | None],
+    *,
+    exclude_gate_id: int | None = None,
+    assumption_gate_ids: set[int] | None = None,
+    max_expansions: int = 32,
+) -> tuple[list[str] | None, list[dict[str, Any]]]:
+    current = list(tokens)
+    evidence: list[dict[str, Any]] = []
+    expansions = 0
+    assumption_gate_ids = assumption_gate_ids or set()
+
+    def evidence_row(name: str, operation: dict[str, Any], *, function_like: bool) -> dict[str, Any]:
+        activation_gate_ids = {
+            entry["gate_id"] for entry in operation.get("gate_path", [])
+            if isinstance(entry.get("gate_id"), int)
+        }
+        row = {
+            "macro": name,
+            "macro_kind": "function_like" if function_like else "object_like",
+            "definition_sha256": source_helper_definition_sha256(
+                name,
+                operation.get("parameters_raw"),
+                operation.get("value_raw"),
+                function_like=function_like,
+            ),
+            "definition_line": operation.get("line"),
+            "definition_end_line": operation.get("end_line"),
+            "activation_depends_on_a1": bool(activation_gate_ids & assumption_gate_ids),
+        }
+        if function_like:
+            row["helper"] = name
+        return row
+
+    while expansions < max_expansions:
+        changed = False
+        index = 0
+        while index < len(current):
+            name = current[index]
+            if not isinstance(name, str) or IDENT_RE.fullmatch(name) is None or name == "defined":
+                index += 1
+                continue
+
+            if index + 1 < len(current) and current[index + 1] == "(":
+                operation = effective_function_macro_definition(
+                    operations, name, before_line, known_outcomes, exclude_gate_id=exclude_gate_id
+                )
+                if operation is None:
+                    index += 1
+                    continue
+                parameters = parse_function_macro_parameters(operation.get("parameters_raw"))
+                parsed = parse_call_arguments(current, index + 1)
+                body_tokens = tokenize_source_macro_replacement(operation.get("value_raw") or "")
+                if parameters is None or parsed is None or body_tokens is None:
+                    return None, evidence
+                arguments, end_index = parsed
+                if len(arguments) != len(parameters):
+                    return None, evidence
+                substitutions = dict(zip(parameters, arguments))
+                expanded_body: list[str] = []
+                for token in body_tokens:
+                    expanded_body.extend(substitutions.get(token, [token]))
+                current = current[:index] + ["("] + expanded_body + [")"] + current[end_index:]
+                evidence.append(evidence_row(name, operation, function_like=True))
+                expansions += 1
+                changed = True
+                break
+
+            operation = effective_object_macro_definition(
+                operations, name, before_line, known_outcomes, exclude_gate_id=exclude_gate_id
+            )
+            if operation is None:
+                index += 1
+                continue
+            body_tokens = tokenize_source_macro_replacement(operation.get("value_raw") or "")
+            if body_tokens is None:
+                return None, evidence
+            current = current[:index] + ["("] + body_tokens + [")"] + current[index + 1:]
+            evidence.append(evidence_row(name, operation, function_like=False))
+            expansions += 1
+            changed = True
+            break
+
+        if not changed:
+            return current, evidence
+    return None, evidence
+
 def branch_symbols(branch: dict[str, Any]) -> list[str]:
     symbols = branch.get("condition_symbols", {}).get("all", [])
     return [symbol for symbol in symbols if isinstance(symbol, str)]
@@ -185,6 +462,109 @@ def evaluate_branch_condition_locally(
         return None, evidence_sources, assumed_undefined_symbols
     return value != 0, evidence_sources, assumed_undefined_symbols
 
+
+
+def evaluate_branch_condition_with_source_helpers(
+    branch: dict[str, Any],
+    gate_id: int,
+    operations: list[dict[str, Any]],
+    known_outcomes: dict[int, int | None],
+    initial_states: dict[str, MacroState] | None = None,
+    initial_state_sources: dict[str, str] | None = None,
+    *,
+    default_external_undefined: bool = False,
+    assumption_gate_ids: set[int] | None = None,
+) -> tuple[bool | None, set[str], set[str], list[dict[str, Any]]]:
+    tokens = branch.get("condition_tokens")
+    directive_line = branch.get("directive_start_line")
+    if not isinstance(tokens, list) or not isinstance(directive_line, int):
+        return None, set(), set(), []
+    expanded_tokens, helper_evidence = expand_exact_source_helpers(
+        tokens,
+        operations,
+        directive_line,
+        known_outcomes,
+        exclude_gate_id=gate_id,
+        assumption_gate_ids=assumption_gate_ids,
+    )
+    if expanded_tokens is None or not helper_evidence:
+        return None, set(), set(), helper_evidence
+
+    symbols = {
+        token
+        for token in expanded_tokens
+        if isinstance(token, str) and IDENT_RE.fullmatch(token) and token != "defined"
+    }
+    parser_states: dict[str, MacroState | object] = {}
+    evidence_sources: set[str] = {"source_helper_semantics"}
+    assumed_undefined_symbols: set[str] = set()
+    for symbol in sorted(symbols):
+        resolved = resolve_effective_macro_state(
+            operations,
+            symbol,
+            directive_line,
+            known_outcomes,
+            initial_states,
+            initial_state_sources,
+            exclude_gate_id=gate_id,
+            default_external_undefined=default_external_undefined,
+        )
+        if resolved.state is None:
+            parser_states[symbol] = UNKNOWN
+        else:
+            parser_states[symbol] = resolved.state
+            evidence_sources.update(resolved.evidence_sources)
+            if "external_default_undefined" in resolved.evidence_sources:
+                assumed_undefined_symbols.add(symbol)
+
+    value = ExpressionParser(expanded_tokens, parser_states).parse()
+    if value is UNKNOWN or not isinstance(value, int):
+        return None, evidence_sources, assumed_undefined_symbols, helper_evidence
+    return value != 0, evidence_sources, assumed_undefined_symbols, helper_evidence
+
+
+def evaluate_gate_with_source_helpers(
+    gate: dict[str, Any],
+    operations: list[dict[str, Any]],
+    known_outcomes: dict[int, int | None],
+    initial_states: dict[str, MacroState] | None = None,
+    initial_state_sources: dict[str, str] | None = None,
+    *,
+    default_external_undefined: bool = False,
+    assumption_gate_ids: set[int] | None = None,
+) -> tuple[int | None | object, set[str], set[str], list[dict[str, Any]]]:
+    evidence_sources: set[str] = set()
+    assumed_undefined_symbols: set[str] = set()
+    helper_evidence: list[dict[str, Any]] = []
+    used_helper = False
+    for branch in sorted(gate.get("branches", []), key=lambda row: row["branch_index"]):
+        if branch.get("kind") == "else":
+            if used_helper:
+                return branch["branch_index"], evidence_sources, assumed_undefined_symbols, helper_evidence
+            return UNKNOWN, evidence_sources, assumed_undefined_symbols, helper_evidence
+        result, sources, assumed, branch_helper_evidence = evaluate_branch_condition_with_source_helpers(
+            branch,
+            gate["gate_id"],
+            operations,
+            known_outcomes,
+            initial_states,
+            initial_state_sources,
+            default_external_undefined=default_external_undefined,
+            assumption_gate_ids=assumption_gate_ids,
+        )
+        if not branch_helper_evidence:
+            return UNKNOWN, evidence_sources, assumed_undefined_symbols, helper_evidence
+        used_helper = True
+        evidence_sources.update(sources)
+        assumed_undefined_symbols.update(assumed)
+        helper_evidence.extend(branch_helper_evidence)
+        if result is None:
+            return UNKNOWN, evidence_sources, assumed_undefined_symbols, helper_evidence
+        if result:
+            return branch["branch_index"], evidence_sources, assumed_undefined_symbols, helper_evidence
+    if used_helper:
+        return None, evidence_sources, assumed_undefined_symbols, helper_evidence
+    return UNKNOWN, evidence_sources, assumed_undefined_symbols, helper_evidence
 
 def evaluate_gate_locally(
     gate: dict[str, Any],
@@ -311,6 +691,60 @@ def resolve_local_closure(
     return records
 
 
+
+def resolve_h4_source_helper_closure(
+    macro_row: dict[str, Any],
+    known_outcomes: dict[int, int | None],
+    view_formula: Any,
+    target_symbols: set[str],
+    initial_states: dict[str, MacroState] | None = None,
+    initial_state_sources: dict[str, str] | None = None,
+) -> list[dict[str, Any]]:
+    gates_by_id = {gate["gate_id"]: gate for gate in macro_row.get("gates", [])}
+    operations = list(macro_row.get("macro_operations", []))
+    records: list[dict[str, Any]] = []
+    while True:
+        changed = False
+        for gate in sorted(
+            gates_by_id.values(),
+            key=lambda row: (row.get("if_directive_line", 0), row.get("depth", 0), row["gate_id"]),
+        ):
+            gate_id = gate["gate_id"]
+            if gate_id in known_outcomes or not gate_is_definitely_active(gate, gates_by_id, known_outcomes):
+                continue
+            if gate_condition_symbols(gate) & target_symbols:
+                continue
+            outcome, evidence, _assumed, helper_evidence = evaluate_gate_with_source_helpers(
+                gate, operations, known_outcomes, initial_states, initial_state_sources
+            )
+            if outcome is UNKNOWN:
+                continue
+            assert outcome is None or isinstance(outcome, int)
+            known_outcomes[gate_id] = outcome
+            records.append(
+                outcome_record(
+                    gate_id, outcome, "source_helper_semantics", evidence, (), helper_evidence
+                )
+            )
+            changed = True
+            # Re-enter H1/H2 immediately so hard source-local consequences keep H1 provenance.
+            break
+        if not changed:
+            # resolve_h1_h2_closure() is already at fixpoint before H4 is entered.
+            # Re-running SAT/local passes when H4 added no outcome is redundant and can
+            # dominate full-corpus runtime on target-heavy views.
+            return records
+        records.extend(
+            resolve_h1_h2_closure(
+                macro_row,
+                known_outcomes,
+                view_formula,
+                target_symbols,
+                initial_states,
+                initial_state_sources,
+            )
+        )
+
 def resolve_a1_external_default_closure(
     macro_row: dict[str, Any],
     known_outcomes: dict[int, int | None],
@@ -318,6 +752,8 @@ def resolve_a1_external_default_closure(
     target_symbols: set[str],
     initial_states: dict[str, MacroState] | None = None,
     initial_state_sources: dict[str, str] | None = None,
+    *,
+    allow_source_helpers: bool = False,
 ) -> list[dict[str, Any]]:
     """Apply A1 and hard-local consequences in one ordered fixpoint.
 
@@ -334,6 +770,7 @@ def resolve_a1_external_default_closure(
     gates_by_id = {gate["gate_id"]: gate for gate in macro_row.get("gates", [])}
     operations = list(macro_row.get("macro_operations", []))
     accepted_assumptions: set[str] = set()
+    a1_outcome_gate_ids: set[int] = set()
     records: list[dict[str, Any]] = []
     ordered_gates = sorted(
         gates_by_id.values(),
@@ -370,6 +807,41 @@ def resolve_a1_external_default_closure(
                 changed = True
                 continue
 
+            if allow_source_helpers and not (gate_condition_symbols(gate) & target_symbols):
+                helper_outcome, helper_hard_evidence, _helper_assumed, helper_evidence = evaluate_gate_with_source_helpers(
+                    gate,
+                    operations,
+                    known_outcomes,
+                    initial_states,
+                    initial_state_sources,
+                    default_external_undefined=False,
+                    assumption_gate_ids=a1_outcome_gate_ids,
+                )
+                if helper_outcome is not UNKNOWN:
+                    assert helper_outcome is None or isinstance(helper_outcome, int)
+                    known_outcomes[gate_id] = helper_outcome
+                    assumption_conditioned = any(
+                        row.get("activation_depends_on_a1") is True for row in helper_evidence
+                    )
+                    if assumption_conditioned:
+                        helper_hard_evidence = set(helper_hard_evidence) | {"external_default_undefined"}
+                        resolution = "external_default_undefined"
+                        a1_outcome_gate_ids.add(gate_id)
+                    else:
+                        resolution = "source_helper_semantics"
+                    records.append(
+                        outcome_record(
+                            gate_id,
+                            helper_outcome,
+                            resolution,
+                            helper_hard_evidence,
+                            (),
+                            helper_evidence,
+                        )
+                    )
+                    changed = True
+                    continue
+
             outcome, evidence, assumed = evaluate_gate_locally(
                 gate,
                 operations,
@@ -378,6 +850,17 @@ def resolve_a1_external_default_closure(
                 initial_state_sources,
                 default_external_undefined=True,
             )
+            helper_evidence: list[dict[str, Any]] = []
+            if outcome is UNKNOWN and allow_source_helpers and not (gate_condition_symbols(gate) & target_symbols):
+                outcome, evidence, assumed, helper_evidence = evaluate_gate_with_source_helpers(
+                    gate,
+                    operations,
+                    known_outcomes,
+                    initial_states,
+                    initial_state_sources,
+                    default_external_undefined=True,
+                    assumption_gate_ids=a1_outcome_gate_ids,
+                )
             if outcome is UNKNOWN or "external_default_undefined" not in evidence:
                 continue
             assert outcome is None or isinstance(outcome, int)
@@ -405,6 +888,7 @@ def resolve_a1_external_default_closure(
 
             known_outcomes[gate_id] = outcome
             accepted_assumptions.update(assumed)
+            a1_outcome_gate_ids.add(gate_id)
             records.append(
                 outcome_record(
                     gate_id,
@@ -412,6 +896,7 @@ def resolve_a1_external_default_closure(
                     "external_default_undefined",
                     evidence,
                     assumed,
+                    helper_evidence,
                 )
             )
             changed = True

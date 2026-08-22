@@ -9,7 +9,7 @@ from pipeline.macro.materialization_resolution import (
     builtin_initial_states,
     language_evidence_from_path,
     resolve_a1_external_default_closure,
-    resolve_a1_external_default_closure,
+    resolve_h4_source_helper_closure,
     resolve_local_closure,
     resolve_sat_entailment_pass,
 )
@@ -247,6 +247,145 @@ class MaterializationResolutionTests(unittest.TestCase):
         by_gate = {record["gate_id"]: record for record in records}
         self.assertEqual(by_gate[1]["resolution"], "external_default_undefined")
         self.assertEqual(by_gate[2]["resolution"], "source_local_closure")
+
+    def test_h4_exact_source_helper_resolution(self) -> None:
+        branch = condition_branch(0, 10, "ENCODE(2, 1, 0) == 20100", ["ENCODE", "(", "2", ",", "1", ",", "0", ")", "==", "20100"], ["ENCODE"])
+        branch["condition_class"] = "helper_like_call"
+        branch["condition_features"]["has_helper_call"] = True
+        row = {
+            "gates": [gate(1, 10, [branch])],
+            "macro_operations": [{
+                "name": "ENCODE", "kind": "define", "line": 1, "end_line": 1,
+                "parameters_raw": "major, minor, micro",
+                "value_raw": "((major) * 10000 + (minor) * 100 + micro)",
+                "function_like": True, "gate_path": [],
+            }],
+        }
+        known: dict[int, int | None] = {}
+        records = resolve_h4_source_helper_closure(row, known, S.true, set())
+        self.assertEqual(known[1], 0)
+        self.assertEqual(records[0]["resolution"], "source_helper_semantics")
+        self.assertEqual(records[0]["source_helper_semantics"][0]["helper"], "ENCODE")
+        self.assertRegex(records[0]["source_helper_semantics"][0]["definition_sha256"], r"^[0-9a-f]{64}$")
+
+    def test_h4_same_helper_name_different_source_definitions(self) -> None:
+        branch = condition_branch(0, 10, "HELPER(1)", ["HELPER", "(", "1", ")"], ["HELPER"])
+        branch["condition_class"] = "helper_like_call"
+        branch["condition_features"]["has_helper_call"] = True
+        def run(body: str):
+            row = {
+                "gates": [gate(1, 10, [branch])],
+                "macro_operations": [{
+                    "name": "HELPER", "kind": "define", "line": 1, "end_line": 1,
+                    "parameters_raw": "x", "value_raw": body, "function_like": True, "gate_path": [],
+                }],
+            }
+            known: dict[int, int | None] = {}
+            records = resolve_h4_source_helper_closure(row, known, S.true, set())
+            return known[1], records[0]["source_helper_semantics"][0]["definition_sha256"]
+        outcome_true, hash_true = run("1")
+        outcome_false, hash_false = run("0")
+        self.assertEqual(outcome_true, 0)
+        self.assertIsNone(outcome_false)
+        self.assertNotEqual(hash_true, hash_false)
+
+    def test_h4_missing_helper_definition_remains_unresolved(self) -> None:
+        branch = condition_branch(0, 10, "MISSING(1)", ["MISSING", "(", "1", ")"], ["MISSING"])
+        branch["condition_class"] = "helper_like_call"
+        branch["condition_features"]["has_helper_call"] = True
+        row = {"gates": [gate(1, 10, [branch])], "macro_operations": []}
+        known: dict[int, int | None] = {}
+        self.assertEqual(resolve_h4_source_helper_closure(row, known, S.true, set()), [])
+        self.assertNotIn(1, known)
+
+    def test_h4_does_not_override_target_state(self) -> None:
+        branch = condition_branch(0, 10, "HELPER(X)", ["HELPER", "(", "X", ")"], ["HELPER", "X"])
+        branch["condition_class"] = "helper_like_call"
+        branch["condition_features"]["has_helper_call"] = True
+        row = {
+            "gates": [gate(1, 10, [branch])],
+            "macro_operations": [{
+                "name": "HELPER", "kind": "define", "line": 1, "end_line": 1,
+                "parameters_raw": "x", "value_raw": "1", "function_like": True, "gate_path": [],
+            }],
+        }
+        known: dict[int, int | None] = {}
+        records = resolve_h4_source_helper_closure(row, known, dvar("X"), {"X"})
+        self.assertEqual(records, [])
+        self.assertNotIn(1, known)
+
+    def test_h4_parent_unlocks_downstream_h1(self) -> None:
+        parent_branch = condition_branch(0, 2, "HELPER(1)", ["HELPER", "(", "1", ")"], ["HELPER"])
+        parent_branch["body_start_line"] = 3
+        parent_branch["body_end_line"] = 4
+        parent_branch["condition_class"] = "helper_like_call"
+        parent_branch["condition_features"]["has_helper_call"] = True
+        parent = gate(1, 2, [parent_branch], endif_line=5)
+        child = gate(2, 8, [condition_branch(0, 8, "X", ["X"], ["X"])], endif_line=10)
+        row = {
+            "gates": [parent, child],
+            "macro_operations": [
+                {"name": "HELPER", "kind": "define", "line": 1, "end_line": 1, "parameters_raw": "x", "value_raw": "1", "function_like": True, "gate_path": []},
+                {"name": "X", "kind": "define", "line": 3, "end_line": 3, "value_raw": "1", "function_like": False, "gate_path": [{"gate_id": 1, "branch_index": 0}]},
+            ],
+        }
+        known: dict[int, int | None] = {}
+        records = resolve_h4_source_helper_closure(row, known, S.true, set())
+        self.assertEqual(known, {1: 0, 2: 0})
+        by_gate = {record["gate_id"]: record for record in records}
+        self.assertEqual(by_gate[1]["resolution"], "source_helper_semantics")
+        self.assertEqual(by_gate[2]["resolution"], "source_local_closure")
+
+    def test_a1_conditioned_helper_definition_keeps_assumption_provenance(self) -> None:
+        if_branch = condition_branch(0, 1, "defined(FEATURE)", ["defined", "(", "FEATURE", ")"], ["FEATURE"])
+        if_branch["body_start_line"] = 2
+        if_branch["body_end_line"] = 2
+        else_branch = condition_branch(1, 3, "", [], [], kind="else")
+        else_branch["body_start_line"] = 4
+        else_branch["body_end_line"] = 4
+        parent = gate(1, 1, [if_branch, else_branch], endif_line=5)
+        helper_branch = condition_branch(0, 8, "HELPER(1)", ["HELPER", "(", "1", ")"], ["HELPER"])
+        helper_branch["condition_class"] = "helper_like_call"
+        helper_branch["condition_features"]["has_helper_call"] = True
+        row = {
+            "gates": [parent, gate(2, 8, [helper_branch])],
+            "macro_operations": [{
+                "name": "HELPER", "kind": "define", "line": 4, "end_line": 4,
+                "parameters_raw": "x", "value_raw": "1", "function_like": True,
+                "gate_path": [{"gate_id": 1, "branch_index": 1}],
+            }],
+        }
+        known: dict[int, int | None] = {}
+        records = resolve_a1_external_default_closure(
+            row, known, S.true, set(), allow_source_helpers=True
+        )
+        by_gate = {record["gate_id"]: record for record in records}
+        self.assertEqual(known[1], 1)
+        self.assertEqual(known[2], 0)
+        self.assertEqual(by_gate[1]["resolution"], "external_default_undefined")
+        self.assertEqual(by_gate[2]["resolution"], "external_default_undefined")
+        helper = by_gate[2]["source_helper_semantics"][0]
+        self.assertTrue(helper["activation_depends_on_a1"])
+        self.assertIn("source_helper_semantics", by_gate[2]["evidence_sources"])
+        self.assertIn("external_default_undefined", by_gate[2]["evidence_sources"])
+
+    def test_a1_does_not_override_h4_exact_helper_result(self) -> None:
+        branch = condition_branch(0, 10, "HELPER(1)", ["HELPER", "(", "1", ")"], ["HELPER"])
+        branch["condition_class"] = "helper_like_call"
+        branch["condition_features"]["has_helper_call"] = True
+        row = {
+            "gates": [gate(1, 10, [branch])],
+            "macro_operations": [{
+                "name": "HELPER", "kind": "define", "line": 1, "end_line": 1,
+                "parameters_raw": "x", "value_raw": "1", "function_like": True, "gate_path": [],
+            }],
+        }
+        known: dict[int, int | None] = {}
+        hard_records = resolve_h4_source_helper_closure(row, known, S.true, set())
+        a1_records = resolve_a1_external_default_closure(row, known, S.true, set())
+        self.assertEqual(known[1], 0)
+        self.assertEqual(hard_records[0]["resolution"], "source_helper_semantics")
+        self.assertEqual(a1_records, [])
 
     def test_language_resolution_is_extension_only(self) -> None:
         profile = {"language_resolution": {"extensions": {".c": "c", ".cpp": "cpp"}}}

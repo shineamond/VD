@@ -23,6 +23,9 @@ PRIMEVUL_MACRO_TARGET_PRESENCE ?= $(DATA_ROOT)/processed/primevul/macro_target_p
 PRIMEVUL_MACRO_VIEW_SAT ?= $(DATA_ROOT)/processed/primevul/macro_view_selector_sat
 PRIMEVUL_MACRO_MATERIALIZED_SAT ?= $(DATA_ROOT)/processed/primevul/macro_view_materialized_sat_v2
 PRIMEVUL_MACRO_MATERIALIZED_DEFAULT_OFF ?= $(DATA_ROOT)/processed/primevul/macro_view_materialized_sat_default_off_v1
+PRIMEVUL_RESIDUAL_HELPER_AUDIT ?= $(DATA_ROOT)/processed/primevul/residual_helper_audit_v1
+PRIMEVUL_MACRO_MATERIALIZED_H4_A1 ?= $(DATA_ROOT)/processed/primevul/macro_view_materialized_sat_default_off_source_helpers_v2
+PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4 ?= $(DATA_ROOT)/processed/primevul/residual_helper_audit_post_h4_v2
 PRIMEVUL_FRONTEND_BUILTIN_PROFILE := manifests/macro/frontend_builtin_profile_v1.json
 
 .PHONY: check unit smoke golden determinism probe statement-golden statement-determinism update-statement-golden \
@@ -36,6 +39,9 @@ PRIMEVUL_FRONTEND_BUILTIN_PROFILE := manifests/macro/frontend_builtin_profile_v1
 	primevul-macro-target-presence check-primevul-macro-target-presence primevul-macro-view-sat-select check-primevul-macro-view-sat-select \
 	primevul-macro-view-sat-materialize check-primevul-macro-view-sat-materialize \
 	primevul-macro-view-default-off-materialize check-primevul-macro-view-default-off-materialize \
+	primevul-residual-helper-audit check-primevul-residual-helper-audit \
+	primevul-residual-helper-audit-post-h4 check-primevul-residual-helper-audit-post-h4 \
+	primevul-macro-view-h4-default-off-materialize check-primevul-macro-view-h4-default-off-materialize \
 	primevul-ingest check-primevul-ingest primevul-macro \
 	check-primevul-macro all clean
 
@@ -225,6 +231,51 @@ check-primevul-macro-view-default-off-materialize:
 	cmp "$(PRIMEVUL_MACRO_MATERIALIZED_DEFAULT_OFF)/_COMPLETE.json" "$(PRIMEVUL_MACRO_MATERIALIZED_DEFAULT_OFF).check/_COMPLETE.json"
 	@echo "PrimeVul canonical external-default-off materialization determinism: PASS"
 	rm -rf "$(PRIMEVUL_MACRO_MATERIALIZED_DEFAULT_OFF).check"
+
+primevul-residual-helper-audit:
+	python3 pipeline/macro/audit_residual_helpers.py --a1-views "$(PRIMEVUL_MACRO_MATERIALIZED_DEFAULT_OFF)/materialized_views.jsonl" --a1-summary "$(PRIMEVUL_MACRO_MATERIALIZED_DEFAULT_OFF)/summary.json" --hard-views "$(PRIMEVUL_MACRO_MATERIALIZED_SAT)/materialized_views.jsonl" --hard-summary "$(PRIMEVUL_MACRO_MATERIALIZED_SAT)/summary.json" --macro-index "$(PRIMEVUL_MACRO_EXTRACT)/macro_index.jsonl" --source-units "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_source_units.jsonl" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --canonical-dir "$(PRIMEVUL_CANONICALIZED)/canonical" --file-root "$(PRIMEVUL_FILE_CONTENTS_ROOT)" --frontend-builtin-profile "$(PRIMEVUL_FRONTEND_BUILTIN_PROFILE)" --output-dir "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT)"
+
+check-primevul-residual-helper-audit:
+	rm -rf "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT).check"
+	python3 pipeline/macro/audit_residual_helpers.py --a1-views "$(PRIMEVUL_MACRO_MATERIALIZED_DEFAULT_OFF)/materialized_views.jsonl" --a1-summary "$(PRIMEVUL_MACRO_MATERIALIZED_DEFAULT_OFF)/summary.json" --hard-views "$(PRIMEVUL_MACRO_MATERIALIZED_SAT)/materialized_views.jsonl" --hard-summary "$(PRIMEVUL_MACRO_MATERIALIZED_SAT)/summary.json" --macro-index "$(PRIMEVUL_MACRO_EXTRACT)/macro_index.jsonl" --source-units "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_source_units.jsonl" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --canonical-dir "$(PRIMEVUL_CANONICALIZED)/canonical" --file-root "$(PRIMEVUL_FILE_CONTENTS_ROOT)" --frontend-builtin-profile "$(PRIMEVUL_FRONTEND_BUILTIN_PROFILE)" --output-dir "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT).check"
+	cmp "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT)/summary.json" "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT).check/summary.json"
+	cmp "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT)/root_gate_audit.jsonl" "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT).check/root_gate_audit.jsonl"
+	cmp "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT)/helper_occurrences.jsonl" "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT).check/helper_occurrences.jsonl"
+	cmp "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT)/definition_evidence.jsonl" "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT).check/definition_evidence.jsonl"
+	cmp "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT)/helper_families.jsonl" "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT).check/helper_families.jsonl"
+	cmp "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT)/deferred_view_ids.txt" "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT).check/deferred_view_ids.txt"
+	cmp "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT)/_COMPLETE.json" "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT).check/_COMPLETE.json"
+	rm -rf "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT).check"
+
+primevul-macro-view-h4-default-off-materialize:
+	python3 pipeline/macro/materialize_macro_view_sat.py --source-units "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_source_units.jsonl" --source-context-manifest "$(PRIMEVUL_SOURCE_CONTEXT)/source_context_manifest.json" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --canonical-dir "$(PRIMEVUL_CANONICALIZED)/canonical" --file-root "$(PRIMEVUL_FILE_CONTENTS_ROOT)" --macro-index "$(PRIMEVUL_MACRO_EXTRACT)/macro_index.jsonl" --macro-extract-manifest "$(PRIMEVUL_MACRO_EXTRACT)/macro_extract_manifest.json" --sat-views "$(PRIMEVUL_MACRO_VIEW_SAT)/sat_macro_views.jsonl" --sat-assignments "$(PRIMEVUL_MACRO_VIEW_SAT)/sat_sample_view_assignments.jsonl" --sat-summary "$(PRIMEVUL_MACRO_VIEW_SAT)/summary.json" --presence-conditions "$(PRIMEVUL_MACRO_TARGET_PRESENCE)/sample_presence_conditions.jsonl" --presence-summary "$(PRIMEVUL_MACRO_TARGET_PRESENCE)/summary.json" --frontend-builtin-profile "$(PRIMEVUL_FRONTEND_BUILTIN_PROFILE)" --source-helper-semantics --external-default-undefined --output-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)"
+
+check-primevul-macro-view-h4-default-off-materialize:
+	rm -rf "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1).check" "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1).check.tmp"
+	python3 pipeline/macro/materialize_macro_view_sat.py --source-units "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_source_units.jsonl" --source-context-manifest "$(PRIMEVUL_SOURCE_CONTEXT)/source_context_manifest.json" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --canonical-dir "$(PRIMEVUL_CANONICALIZED)/canonical" --file-root "$(PRIMEVUL_FILE_CONTENTS_ROOT)" --macro-index "$(PRIMEVUL_MACRO_EXTRACT)/macro_index.jsonl" --macro-extract-manifest "$(PRIMEVUL_MACRO_EXTRACT)/macro_extract_manifest.json" --sat-views "$(PRIMEVUL_MACRO_VIEW_SAT)/sat_macro_views.jsonl" --sat-assignments "$(PRIMEVUL_MACRO_VIEW_SAT)/sat_sample_view_assignments.jsonl" --sat-summary "$(PRIMEVUL_MACRO_VIEW_SAT)/summary.json" --presence-conditions "$(PRIMEVUL_MACRO_TARGET_PRESENCE)/sample_presence_conditions.jsonl" --presence-summary "$(PRIMEVUL_MACRO_TARGET_PRESENCE)/summary.json" --frontend-builtin-profile "$(PRIMEVUL_FRONTEND_BUILTIN_PROFILE)" --source-helper-semantics --external-default-undefined --output-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1).check"
+	cmp "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)/summary.json" "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1).check/summary.json"
+	cmp "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)/materialized_views.jsonl" "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1).check/materialized_views.jsonl"
+	cmp "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)/_COMPLETE.json" "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1).check/_COMPLETE.json"
+	@echo "PrimeVul full-corpus H4 + canonical external-default-off materialization determinism: PASS"
+	rm -rf "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1).check"
+
+
+primevul-residual-helper-audit-post-h4:
+	rm -rf "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4)"
+	python3 pipeline/macro/audit_residual_helpers.py --a1-views "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)/materialized_views.jsonl" --a1-summary "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)/summary.json" --hard-views "$(PRIMEVUL_MACRO_MATERIALIZED_SAT)/materialized_views.jsonl" --hard-summary "$(PRIMEVUL_MACRO_MATERIALIZED_SAT)/summary.json" --macro-index "$(PRIMEVUL_MACRO_EXTRACT)/macro_index.jsonl" --source-units "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_source_units.jsonl" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --canonical-dir "$(PRIMEVUL_CANONICALIZED)/canonical" --file-root "$(PRIMEVUL_FILE_CONTENTS_ROOT)" --frontend-builtin-profile "$(PRIMEVUL_FRONTEND_BUILTIN_PROFILE)" --output-dir "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4)"
+
+check-primevul-residual-helper-audit-post-h4:
+	rm -rf "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4).check"
+	python3 pipeline/macro/audit_residual_helpers.py --a1-views "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)/materialized_views.jsonl" --a1-summary "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)/summary.json" --hard-views "$(PRIMEVUL_MACRO_MATERIALIZED_SAT)/materialized_views.jsonl" --hard-summary "$(PRIMEVUL_MACRO_MATERIALIZED_SAT)/summary.json" --macro-index "$(PRIMEVUL_MACRO_EXTRACT)/macro_index.jsonl" --source-units "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_source_units.jsonl" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --canonical-dir "$(PRIMEVUL_CANONICALIZED)/canonical" --file-root "$(PRIMEVUL_FILE_CONTENTS_ROOT)" --frontend-builtin-profile "$(PRIMEVUL_FRONTEND_BUILTIN_PROFILE)" --output-dir "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4).check"
+	cmp "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4)/summary.json" "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4).check/summary.json"
+	cmp "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4)/root_gate_audit.jsonl" "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4).check/root_gate_audit.jsonl"
+	cmp "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4)/helper_occurrences.jsonl" "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4).check/helper_occurrences.jsonl"
+	cmp "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4)/definition_evidence.jsonl" "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4).check/definition_evidence.jsonl"
+	cmp "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4)/helper_families.jsonl" "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4).check/helper_families.jsonl"
+	cmp "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4)/deferred_view_ids.txt" "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4).check/deferred_view_ids.txt"
+	cmp "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4)/_COMPLETE.json" "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4).check/_COMPLETE.json"
+	@echo "PrimeVul post-H4 residual helper audit determinism: PASS"
+	rm -rf "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4).check"
 
 # Workflow targets intentionally call standalone stages in order.
 # Individual stage targets above never rebuild their upstream inputs.
