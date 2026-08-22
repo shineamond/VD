@@ -16,11 +16,12 @@ ARTIFACTS = (
 )
 
 
-def iter_jsonl(path: Path):
-    with path.open(encoding="utf-8") as handle:
-        for line in handle:
-            yield json.loads(line)
 
+
+try:
+    from pipeline.macro.artifact_io import iter_jsonl
+except ModuleNotFoundError:  # direct script execution from pipeline/macro
+    from artifact_io import iter_jsonl
 
 def partition_plan_info(presence_path: Path, assignments_path: Path) -> tuple[int, int]:
     sample_meta = {}

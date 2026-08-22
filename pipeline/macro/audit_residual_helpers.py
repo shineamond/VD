@@ -11,18 +11,23 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Iterable
 
+try:
+    from pipeline.macro.artifact_io import iter_jsonl, sha256_bytes, sha256_file, write_jsonl
+except ModuleNotFoundError:  # direct script execution from pipeline/macro
+    from artifact_io import iter_jsonl, sha256_bytes, sha256_file, write_jsonl
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from pipeline.macro.analyze_local_macro_sufficiency import MacroState, UNKNOWN
+from pipeline.macro.macro_condition_semantics import MacroState, UNKNOWN
 from pipeline.macro.materialization_resolution import (
     branch_symbols,
     builtin_initial_states,
     evaluate_gate_locally,
     resolve_effective_macro_state,
 )
-from pipeline.macro.materialize_macro_view_sat import (
+from pipeline.macro.materialization_inputs import (
     load_canonical_codes,
     load_source_bytes,
     load_source_units,
@@ -34,28 +39,10 @@ SCHEMA_VERSION = 1
 CALL_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 
 
-def iter_jsonl(path: Path) -> Iterable[dict[str, Any]]:
-    with path.open(encoding="utf-8") as handle:
-        for line_number, line in enumerate(handle, 1):
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError as exc:
-                raise ValueError(f"invalid JSON at {path}:{line_number}: {exc}") from exc
-            if not isinstance(row, dict):
-                raise ValueError(f"{path}:{line_number}: expected object")
-            yield row
 
 
-def sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
 
 
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def write_json(path: Path, value: Any) -> str:
@@ -64,18 +51,6 @@ def write_json(path: Path, value: Any) -> str:
     return sha256_bytes(payload)
 
 
-def write_jsonl(path: Path, rows: Iterable[dict[str, Any]]) -> tuple[int, str]:
-    digest = hashlib.sha256()
-    count = 0
-    with path.open("wb") as handle:
-        for row in rows:
-            payload = (json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n").encode()
-            handle.write(payload)
-            digest.update(payload)
-            count += 1
-        handle.flush()
-        os.fsync(handle.fileno())
-    return count, digest.hexdigest()
 
 
 def helper_names(expression: str) -> list[str]:

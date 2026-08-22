@@ -4,7 +4,7 @@ import unittest
 
 from sympy import And, Eq, Gt, Ne, Not, Or, S
 
-from pipeline.macro.analyze_local_macro_sufficiency import MacroState
+from pipeline.macro.macro_condition_semantics import MacroState
 from pipeline.macro.materialization_resolution import (
     builtin_initial_states,
     language_evidence_from_path,
@@ -13,7 +13,7 @@ from pipeline.macro.materialization_resolution import (
     resolve_local_closure,
     resolve_sat_entailment_pass,
 )
-from pipeline.macro.select_macro_view_sat import dvar, vvar
+from pipeline.macro.macro_sat_semantics import dvar, vvar
 
 
 def condition_branch(index: int, line: int, text: str, tokens: list[str], symbols: list[str], *, kind: str = "if") -> dict:

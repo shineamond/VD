@@ -14,6 +14,11 @@ from typing import Any, Iterable
 EXTRACTOR_NAME = "macro_extract"
 EXTRACTOR_VERSION = 5
 SCHEMA_VERSION = 5
+try:
+    from pipeline.macro.artifact_io import iter_jsonl, sha256_bytes, sha256_file, write_jsonl
+except ModuleNotFoundError:  # direct script execution from pipeline/macro
+    from artifact_io import iter_jsonl, sha256_bytes, sha256_file, write_jsonl
+
 SPLITS = ("train", "valid", "test")
 CLASSIFICATION_FILES = {split: f"primevul_{split}.jsonl" for split in SPLITS}
 DIRECTIVE_RE = re.compile(r"^\s*#\s*(?P<keyword>[A-Za-z_]\w*)\b(?P<rest>.*)$")
@@ -36,45 +41,10 @@ COMPARISON_OPERATORS = {"==", "!=", "<", "<=", ">", ">="}
 ARITHMETIC_BITWISE_OPERATORS = {"<<", ">>", "~", "^", "|", "&", "+", "-", "*", "/", "%"}
 
 
-def sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
 
 
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
-def iter_jsonl(path: Path) -> Iterable[dict[str, Any]]:
-    with path.open(encoding="utf-8") as handle:
-        for line_number, line in enumerate(handle, 1):
-            try:
-                value = json.loads(line)
-            except json.JSONDecodeError as exc:
-                raise ValueError(f"invalid JSON at {path}:{line_number}: {exc}") from exc
-            if not isinstance(value, dict):
-                raise ValueError(f"{path}:{line_number}: expected object")
-            yield value
-
-
-def write_jsonl(path: Path, rows: Iterable[dict[str, Any]]) -> tuple[int, str]:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = path.with_name(path.name + ".tmp")
-    digest = hashlib.sha256()
-    row_count = 0
-    with temporary_path.open("wb") as handle:
-        for row in rows:
-            payload = (json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
-            handle.write(payload)
-            digest.update(payload)
-            row_count += 1
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(temporary_path, path)
-    return row_count, digest.hexdigest()
 
 
 def normalize_physical_newlines(value: str) -> str:

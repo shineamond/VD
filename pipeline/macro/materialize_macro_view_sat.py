@@ -11,11 +11,28 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Iterable
 
+try:
+    from pipeline.macro.artifact_io import atomic_write_bytes, iter_jsonl, sha256_bytes, sha256_file
+except ModuleNotFoundError:  # direct script execution from pipeline/macro
+    from artifact_io import atomic_write_bytes, iter_jsonl, sha256_bytes, sha256_file
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from pipeline.macro.analyze_local_macro_sufficiency import MacroState
+from pipeline.macro.macro_condition_semantics import MacroState
+from pipeline.macro.materialization_inputs import (
+    load_builtin_profile,
+    load_canonical_codes,
+    load_macro_rows,
+    load_presence_rows,
+    load_project_paths_by_source_unit,
+    load_source_bytes,
+    load_source_units,
+    load_views,
+    normalize_newlines,
+    split_physical_lines_keepends,
+)
 from pipeline.macro.materialization_resolution import (
     build_view_formula,
     builtin_initial_states,
@@ -37,36 +54,16 @@ H4_A1_MATERIALIZER_VERSION = 4
 H4_A1_SCHEMA_VERSION = 4
 H4_POLICY = {"name": "exact_source_helper_semantics", "version": 1}
 A1_POLICY = {"name": "canonical_external_default_off", "version": 1}
-SPLITS = ("train", "valid", "test")
-CLASSIFICATION_FILES = {split: f"primevul_{split}.jsonl" for split in SPLITS}
 
 
 class MaterializationError(ValueError):
     pass
 
 
-def sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
 
 
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
-def iter_jsonl(path: Path) -> Iterable[dict[str, Any]]:
-    with path.open(encoding="utf-8") as handle:
-        for line_number, line in enumerate(handle, 1):
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError as exc:
-                raise ValueError(f"{path}:{line_number}: invalid JSON") from exc
-            if not isinstance(row, dict):
-                raise ValueError(f"{path}:{line_number}: expected object")
-            yield row
 
 
 def write_json(path: Path, value: dict[str, Any]) -> None:
@@ -74,14 +71,6 @@ def write_json(path: Path, value: dict[str, Any]) -> None:
     atomic_write_bytes(path, data)
 
 
-def atomic_write_bytes(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = path.with_name(path.name + ".tmp")
-    with temporary_path.open("wb") as handle:
-        handle.write(data)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(temporary_path, path)
 
 
 class JsonlStreamWriter:
@@ -105,24 +94,6 @@ class JsonlStreamWriter:
         self.handle.close()
         os.replace(self.temporary_path, self.path)
         return {"rows": self.rows, "sha256": self.digest.hexdigest()}
-
-
-def normalize_newlines(value: str) -> str:
-    return value.replace("\r\n", "\n").replace("\r", "\n")
-
-
-def split_physical_lines_keepends(value: str) -> list[str]:
-    normalized = normalize_newlines(value)
-    if not normalized:
-        return []
-    parts = normalized.split("\n")
-    has_final_newline = parts[-1] == ""
-    if has_final_newline:
-        parts.pop()
-    return [
-        part + "\n" if index < len(parts) - 1 or has_final_newline else part
-        for index, part in enumerate(parts)
-    ]
 
 
 def blank_physical_line(line: str) -> str:
@@ -341,148 +312,6 @@ def materialize_view_text(
     return apply_materialization_plan(source_text, macro_row, plan), plan
 
 
-def load_views(path: Path, only_view_ids: set[str] | None) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for row in iter_jsonl(path):
-        view_id = row.get("view_id")
-        if not isinstance(view_id, str):
-            raise ValueError("SAT view missing string view_id")
-        if only_view_ids is not None and view_id not in only_view_ids:
-            continue
-        if view_id in seen:
-            raise ValueError(f"duplicate SAT view_id: {view_id}")
-        seen.add(view_id)
-        rows.append(row)
-    if only_view_ids is not None:
-        missing = sorted(only_view_ids - seen)
-        if missing:
-            raise ValueError(f"requested SAT view IDs not found: {missing[:5]}")
-    rows.sort(key=lambda row: (row["source_unit_id"], row["repository_scope"], row["view_id"]))
-    return rows
-
-
-def load_source_units(path: Path, source_unit_ids: set[str]) -> dict[str, dict[str, Any]]:
-    rows: dict[str, dict[str, Any]] = {}
-    for row in iter_jsonl(path):
-        source_unit_id = row.get("source_unit_id")
-        if source_unit_id in source_unit_ids:
-            if source_unit_id in rows:
-                raise ValueError(f"duplicate source_unit_id: {source_unit_id}")
-            rows[source_unit_id] = row
-    missing = sorted(source_unit_ids - set(rows))
-    if missing:
-        raise ValueError(f"source units missing for SAT views: {missing[:5]}")
-    return rows
-
-
-def load_macro_rows(path: Path, source_unit_ids: set[str]) -> dict[str, dict[str, Any]]:
-    rows: dict[str, dict[str, Any]] = {}
-    for row in iter_jsonl(path):
-        source_unit_id = row.get("source_unit_id")
-        if source_unit_id in source_unit_ids:
-            if source_unit_id in rows:
-                raise ValueError(f"duplicate macro row for source unit: {source_unit_id}")
-            rows[source_unit_id] = row
-    missing = sorted(source_unit_ids - set(rows))
-    if missing:
-        raise ValueError(f"macro rows missing for SAT views: {missing[:5]}")
-    return rows
-
-
-def load_presence_rows(path: Path, sample_ids: set[str]) -> dict[str, dict[str, Any]]:
-    rows: dict[str, dict[str, Any]] = {}
-    for row in iter_jsonl(path):
-        sample_id = row.get("sample_id")
-        if sample_id in sample_ids:
-            if sample_id in rows:
-                raise ValueError(f"duplicate target presence sample_id: {sample_id}")
-            rows[sample_id] = row
-    missing = sorted(sample_ids - set(rows))
-    if missing:
-        raise ValueError(f"target presence rows missing for selected samples: {missing[:5]}")
-    return rows
-
-
-def load_project_paths_by_source_unit(
-    path: Path, source_unit_ids: set[str]
-) -> dict[str, str | None]:
-    values: dict[str, str | None] = {}
-    conflicts: dict[str, set[str]] = defaultdict(set)
-    for row in iter_jsonl(path):
-        source_unit_id = row.get("source_unit_id")
-        if source_unit_id not in source_unit_ids:
-            continue
-        project_path = row.get("project_file_path")
-        if project_path is not None and not isinstance(project_path, str):
-            raise ValueError(f"invalid project_file_path for {source_unit_id}")
-        if source_unit_id not in values:
-            values[source_unit_id] = project_path
-        elif values[source_unit_id] != project_path:
-            conflicts[source_unit_id].update(
-                value for value in (values[source_unit_id], project_path) if isinstance(value, str)
-            )
-    if conflicts:
-        first = sorted(conflicts)[0]
-        raise ValueError(f"source unit has conflicting project paths: {first}: {sorted(conflicts[first])}")
-    return {source_unit_id: values.get(source_unit_id) for source_unit_id in source_unit_ids}
-
-
-def load_builtin_profile(path: Path) -> dict[str, Any]:
-    profile = json.loads(path.read_text())
-    if profile.get("profile") != {"name": "primevul_frontend_builtin_profile", "version": 1}:
-        raise ValueError("requires PrimeVul frontend builtin profile v1")
-    if profile.get("scope", {}).get("host_environment_used") is not False:
-        raise ValueError("builtin profile must assert host_environment_used=false")
-    return profile
-
-
-def load_canonical_codes(canonical_dir: Path, sample_ids: set[str]) -> dict[str, str]:
-    if not sample_ids:
-        return {}
-    codes: dict[str, str] = {}
-    for split in SPLITS:
-        path = canonical_dir / CLASSIFICATION_FILES[split]
-        for row in iter_jsonl(path):
-            sample_id = row.get("id")
-            if sample_id in sample_ids:
-                if sample_id in codes:
-                    raise ValueError(f"duplicate canonical sample ID: {sample_id}")
-                code = row.get("code")
-                if not isinstance(code, str):
-                    raise ValueError(f"canonical sample {sample_id} has no string code")
-                codes[sample_id] = code
-    missing = sorted(sample_ids - set(codes))
-    if missing:
-        raise ValueError(f"canonical samples missing for snippet source units: {missing[:5]}")
-    return codes
-
-
-def load_source_bytes(
-    source_unit: dict[str, Any],
-    file_root: Path,
-    canonical_codes: dict[str, str],
-) -> tuple[bytes, str]:
-    locator = source_unit["source_locator"]
-    if locator["kind"] == "raw_tree_path":
-        source_bytes = (file_root / locator["path"]).read_bytes()
-        encoding = source_unit.get("text_encoding_for_audit", "utf-8")
-    elif locator["kind"] == "canonical_sample_code":
-        sample_id = locator["sample_id"]
-        source_bytes = canonical_codes[sample_id].encode("utf-8")
-        encoding = "utf-8"
-    else:
-        raise ValueError(f"unsupported source locator kind: {locator['kind']}")
-    actual_sha256 = sha256_bytes(source_bytes)
-    expected_sha256 = source_unit.get("source_sha256")
-    if actual_sha256 != expected_sha256:
-        raise ValueError(
-            f"source SHA mismatch for {source_unit['source_unit_id']}: "
-            f"{actual_sha256} != {expected_sha256}"
-        )
-    return source_bytes, encoding
-
-
 def validate_inputs(args: argparse.Namespace) -> dict[str, Any]:
     source_summary = json.loads(args.source_context_manifest.read_text())
     macro_summary = json.loads(args.macro_extract_manifest.read_text())
@@ -543,10 +372,6 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         materializer_version = A1_MATERIALIZER_VERSION if a1_enabled else MATERIALIZER_VERSION
         schema_version = A1_SCHEMA_VERSION if a1_enabled else SCHEMA_VERSION
     requested_view_ids = set(args.view_id)
-    if args.view_id_file is not None:
-        requested_view_ids.update(
-            line.strip() for line in args.view_id_file.read_text().splitlines() if line.strip()
-        )
     only_view_ids = requested_view_ids or None
     views = load_views(args.sat_views, only_view_ids)
     source_unit_ids = {view["source_unit_id"] for view in views}
@@ -946,11 +771,6 @@ def parse_args() -> argparse.Namespace:
         action="append",
         default=[],
         help="materialize only this SAT view ID; repeatable and intended for deterministic subset validation",
-    )
-    parser.add_argument(
-        "--view-id-file",
-        type=Path,
-        help="materialize only SAT view IDs listed one per line; intended for deterministic residual overlays",
     )
     return parser.parse_args()
 

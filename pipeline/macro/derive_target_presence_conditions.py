@@ -7,44 +7,20 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable
 
+try:
+    from pipeline.macro.artifact_io import iter_jsonl, sha256_file, write_jsonl
+except ModuleNotFoundError:  # direct script execution from pipeline/macro
+    from artifact_io import iter_jsonl, sha256_file, write_jsonl
+
 AUDIT_NAME = "target_presence_condition_audit"
 AUDIT_VERSION = 1
 SCHEMA_VERSION = 1
 
 
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
-def iter_jsonl(path: Path) -> Iterable[dict[str, Any]]:
-    with path.open(encoding="utf-8") as handle:
-        for line_number, line in enumerate(handle, 1):
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError as exc:
-                raise ValueError(f"{path}:{line_number}: invalid JSON") from exc
-            if not isinstance(row, dict):
-                raise ValueError(f"{path}:{line_number}: expected object")
-            yield row
 
 
-def write_jsonl(path: Path, rows: Iterable[dict[str, Any]]) -> tuple[int, str]:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".tmp")
-    digest = hashlib.sha256()
-    count = 0
-    with temporary.open("wb") as handle:
-        for row in rows:
-            data = (json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n").encode()
-            handle.write(data)
-            digest.update(data)
-            count += 1
-    temporary.replace(path)
-    return count, digest.hexdigest()
 
 
 def condition_evidence_by_branch(local_gate: dict[str, Any] | None) -> dict[int, dict[str, Any]]:
