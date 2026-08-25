@@ -13,7 +13,7 @@ from jsonschema import Draft202012Validator
 
 ADAPTER_NAME = "primevul"
 ADAPTER_VERSION = 2
-ADAPTER_MANIFEST_SCHEMA_VERSION = 1
+ADAPTER_MANIFEST_SCHEMA_VERSION = 2
 ROOT = Path(__file__).resolve().parents[2]
 CANONICAL_SCHEMA = ROOT / "schemas/canonical_sample_v2.schema.json"
 PAIR_SCHEMA = ROOT / "schemas/primevul_pair_relation_v1.schema.json"
@@ -260,6 +260,34 @@ def build_classification(original_dir: Path, v01_dir: Path, output_dir: Path) ->
     return by_idx, stats, audit_summary
 
 
+def format_metadata_join_manifest(audit: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "direction": "original_left_join_v0.1",
+        "key": "idx",
+        "rows": {
+            "matched_v0.1": audit["matched_v0.1"],
+            "unmatched_original": audit["unmatched_original"],
+            "v0.1_only": audit["v0.1_only"],
+            "ambiguous_matches": audit["ambiguous_matches"],
+        },
+        "commit_id": {
+            "equal": audit["commit_id_equal"],
+            "string_mismatch": audit["commit_id_string_mismatch"],
+        },
+        "hash": {
+            "original_equals_v0.1_func_hash": audit["original_hash_equals_v0.1_func_hash"],
+        },
+        "file_info": {
+            "entries": audit["file_info_entries"],
+            "matched": audit["file_info_match"],
+        },
+        "language": {
+            "resolved_counts": audit["language_counts"],
+            "unresolved_counts": audit["language_unresolved_counts"],
+        },
+    }
+
+
 def build_pairs(original_dir: Path, output_dir: Path, by_idx: dict[int, dict[str, Any]]) -> dict[str, Any]:
     stats: dict[str, Any] = {}
     for split in SPLITS:
@@ -310,7 +338,7 @@ def main() -> None:
         "source_release_manifest_sha256": {"original": sha256_file(args.original_release_manifest.resolve()), "v0.1": sha256_file(args.v01_release_manifest.resolve())},
         "canonical_schema_sha256": sha256_file(CANONICAL_SCHEMA),
         "pair_schema_sha256": sha256_file(PAIR_SCHEMA),
-        "metadata_join": {"direction": "original_left_join_v0.1", "key": "idx", **metadata_join},
+        "metadata_join": format_metadata_join_manifest(metadata_join),
         "classification": classification,
         "pairs": pairs,
         "total_classification_rows": len(by_idx),

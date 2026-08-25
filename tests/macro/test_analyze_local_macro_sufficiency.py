@@ -297,7 +297,12 @@ class LocalMacroSufficiencyTests(unittest.TestCase):
         macro["benchmark_projects"] = ["demo", "other"]
         macro["repository_contexts"] = ["github.com/acme/demo", "github.com/acme/other"]
         summary, _, _, _, incompatible = m.analyze([left, right], [macro], [])
-        self.assertEqual(summary["counts"]["incompatible_relevance_branch_source_unit_repository_scope_partitions"], 0)
+        self.assertEqual(
+            summary["counts"]["incompatible_relevance_branches"][
+                "source_unit_repository_scope_partitions"
+            ],
+            0,
+        )
         self.assertNotIn("incompatible_relevance_branch_repository_scopes", summary["counts"])
         self.assertEqual(incompatible, [])
 
@@ -333,7 +338,12 @@ class LocalMacroSufficiencyTests(unittest.TestCase):
         self.assertEqual(incompatible[0]["deterministic_greedy_view_upper_bound"], 2)
         self.assertTrue(incompatible[0]["view_count_exact_under_simple_bounds"])
         self.assertEqual(incompatible[0]["minimum_compatible_requirement_partition_count"], 2)
-        self.assertEqual(summary["counts"]["incompatible_relevance_branch_source_unit_repository_scope_partitions"], 1)
+        self.assertEqual(
+            summary["counts"]["incompatible_relevance_branches"][
+                "source_unit_repository_scope_partitions"
+            ],
+            1,
+        )
 
 
 if __name__ == "__main__":

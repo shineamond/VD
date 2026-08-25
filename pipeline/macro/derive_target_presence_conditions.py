@@ -169,10 +169,10 @@ def analyze(
 def validate_inputs(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any]]:
     target = json.loads(args.target_audit_summary.read_text(encoding="utf-8"))
     local_summary = json.loads(args.local_summary.read_text(encoding="utf-8"))
-    if target.get("audit") != {"name": "target_macro_context_audit", "version": 3} or target.get("schema_version") != 4:
-        raise ValueError("presence audit v1 requires target_macro_context_audit v3 schema 4")
-    if local_summary.get("audit") != {"name": "local_macro_sufficiency_audit", "version": 2} or local_summary.get("schema_version") != 3:
-        raise ValueError("presence audit v1 requires local_macro_sufficiency_audit v2 schema 3")
+    if target.get("audit") != {"name": "target_macro_context_audit", "version": 3} or target.get("schema_version") != 5:
+        raise ValueError("presence audit v1 requires target_macro_context_audit v3 schema 5")
+    if local_summary.get("audit") != {"name": "local_macro_sufficiency_audit", "version": 2} or local_summary.get("schema_version") != 4:
+        raise ValueError("presence audit v1 requires local_macro_sufficiency_audit v2 schema 4")
     if sha256_file(args.sample_gates) != target["artifacts"]["sample_gates.jsonl"]["sha256"]:
         raise ValueError("sample_gates SHA does not match target audit")
     if sha256_file(args.gate_sufficiency) != local_summary["artifacts"]["gate_sufficiency.jsonl"]["sha256"]:

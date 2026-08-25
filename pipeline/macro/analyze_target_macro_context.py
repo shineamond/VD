@@ -16,13 +16,7 @@ except ModuleNotFoundError:  # direct script execution from pipeline/macro
 
 AUDIT_NAME = "target_macro_context_audit"
 AUDIT_VERSION = 3
-SCHEMA_VERSION = 4
-
-
-
-
-
-
+SCHEMA_VERSION = 5
 
 
 def overlaps(start_a: int, end_a: int, start_b: int, end_b: int) -> bool:
@@ -614,28 +608,42 @@ def analyze(
             ),
         },
         "counts": {
-            "samples": dict(sorted(sample_counts.items())),
-            "samples_by_source_mode": source_mode_summary,
-            "extraction_units": len(referenced_units),
-            "extraction_units_with_multiple_samples": sum(
-                len(ids) > 1 for ids in source_unit_samples.values()
-            ),
-            "source_unit_repository_scope_partitions": len(repository_scope_samples),
-            "source_unit_repository_scope_partitions_with_multiple_samples": sum(
-                len(ids) > 1 for ids in repository_scope_samples.values()
-            ),
-            "gate_relation_sample_pairs": dict(sorted(gate_relation_counts.items())),
-            "boundary_crossing_gate_sample_pairs_by_kind": dict(sorted(boundary_crossing_gate_counts.items())),
-            "boundary_crossing_samples_by_class": dict(sorted(boundary_evidence_sample_counts.items())),
-            "boundary_crossing_source_unit_repository_scope_partitions": len(boundary_crossing_samples_by_scope),
-            "malformed_overlap_source_unit_repository_scope_partitions": len(malformed_overlap_samples_by_scope),
-            "relevant_condition_occurrences": relevant_condition_occurrences,
-            "unique_target_relevant_symbols": len(target_symbol_rows),
-            "attention_source_unit_repository_scope_partitions": len(attention_scope_rows),
-            "attention_source_unit_repository_scope_partitions_by_reason": dict(sorted(attention_reason_counts.items())),
-            "incompatible_relevance_branch_gate_pairs": incompatible_gate_pairs,
-            "incompatible_relevance_branch_source_unit_repository_scope_partitions": len(incompatible_repository_scopes),
-            "incompatible_relevance_branch_samples": len(incompatible_samples),
+            "samples": {
+                **dict(sorted(sample_counts.items())),
+                "by_source_mode": source_mode_summary,
+            },
+            "extraction_units": {
+                "total": len(referenced_units),
+                "with_multiple_samples": sum(
+                    len(ids) > 1 for ids in source_unit_samples.values()
+                ),
+            },
+            "source_unit_repository_scope_partitions": {
+                "total": len(repository_scope_samples),
+                "with_multiple_samples": sum(
+                    len(ids) > 1 for ids in repository_scope_samples.values()
+                ),
+                "with_boundary_crossing": len(boundary_crossing_samples_by_scope),
+                "with_malformed_overlap": len(malformed_overlap_samples_by_scope),
+            },
+            "gate_relations": {
+                "sample_pairs": dict(sorted(gate_relation_counts.items())),
+                "boundary_crossing_pairs_by_kind": dict(sorted(boundary_crossing_gate_counts.items())),
+                "boundary_crossing_samples_by_class": dict(sorted(boundary_evidence_sample_counts.items())),
+            },
+            "target_relevance": {
+                "condition_occurrences": relevant_condition_occurrences,
+                "unique_symbols": len(target_symbol_rows),
+            },
+            "attention_partitions": {
+                "total": len(attention_scope_rows),
+                "by_reason": dict(sorted(attention_reason_counts.items())),
+            },
+            "incompatible_relevance_branches": {
+                "gate_pairs": incompatible_gate_pairs,
+                "source_unit_repository_scope_partitions": len(incompatible_repository_scopes),
+                "samples": len(incompatible_samples),
+            },
         },
         "count_invariants": sample_invariants,
     }

@@ -15,7 +15,7 @@ except ModuleNotFoundError:  # direct script execution from pipeline/macro
 
 AUDIT_NAME = "macro_corpus_audit"
 AUDIT_VERSION = 6
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 
@@ -354,11 +354,13 @@ def analyze(index_rows: list[dict[str, Any]]) -> tuple[
         source_mode_details[mode] = {
             "source_units": mode_total,
             "structure_status": dict(sorted(structure_status_by_mode[mode].items())),
-            "units_with_gates": features["with_gates"],
-            "units_without_gates": mode_total - features["with_gates"],
-            "units_with_nested_gates": features["with_nested_gates"],
-            "units_with_defines": features["with_defines"],
-            "units_with_undefs": features["with_undefs"],
+            "features": {
+                "with_gates": features["with_gates"],
+                "without_gates": mode_total - features["with_gates"],
+                "with_nested_gates": features["with_nested_gates"],
+                "with_defines": features["with_defines"],
+                "with_undefs": features["with_undefs"],
+            },
             "macro_facts": dict(sorted(macro_facts_by_mode[mode].items())),
         }
     summary = {
@@ -378,33 +380,44 @@ def analyze(index_rows: list[dict[str, Any]]) -> tuple[
             ],
         },
         "counts": {
-            "source_units": total_units,
-            "by_source_mode": dict(sorted(by_mode.items())),
-            "source_mode_detail": source_mode_details,
-            "structure_status": dict(sorted(structure_status.items())),
-            "units_with_gates": units_with_gates,
-            "units_without_gates": total_units - units_with_gates,
-            "units_with_nested_gates": units_with_nested_gates,
-            "units_with_defines": units_with_defines,
-            "units_with_undefs": units_with_undefs,
+            "source_units": {
+                "total": total_units,
+                "by_source_mode": dict(sorted(by_mode.items())),
+                "by_source_mode_detail": source_mode_details,
+                "structure_status": dict(sorted(structure_status.items())),
+                "features": {
+                    "with_gates": units_with_gates,
+                    "without_gates": total_units - units_with_gates,
+                    "with_nested_gates": units_with_nested_gates,
+                    "with_defines": units_with_defines,
+                    "with_undefs": units_with_undefs,
+                },
+            },
             "macro_facts": dict(sorted(macro_fact_totals.items())),
-            "unique_symbols": len(symbol_rows),
-            "symbol_repository_context_pairs": len(symbol_repository_rows),
-            "heterogeneous_symbols": len(heterogeneous_rows),
-            "heterogeneous_symbol_repository_context_pairs": sum(
-                row["is_heterogeneous"] for row in symbol_repository_rows
-            ),
-            "globally_heterogeneous_but_all_repository_contexts_homogeneous": sum(
-                row["is_heterogeneous"] and row["all_repository_contexts_homogeneous"]
-                for row in symbol_rows
-            ),
-            "cross_repository_context_only_value_heterogeneous_symbols": sum(
-                row["cross_repository_context_only_value_heterogeneity"] for row in symbol_rows
-            ),
-            "conditions": len(condition_rows),
+            "conditions": {
+                "total": len(condition_rows),
+                "by_class": dict(sorted(condition_class_counts.items())),
+                "feature_occurrences": dict(sorted(condition_feature_counts.items())),
+            },
+            "symbols": {
+                "unique": len(symbol_rows),
+                "repository_context_pairs": len(symbol_repository_rows),
+                "heterogeneity": {
+                    "global": len(heterogeneous_rows),
+                    "repository_context_pairs": sum(
+                        row["is_heterogeneous"] for row in symbol_repository_rows
+                    ),
+                    "global_with_all_repository_contexts_homogeneous": sum(
+                        row["is_heterogeneous"] and row["all_repository_contexts_homogeneous"]
+                        for row in symbol_rows
+                    ),
+                    "cross_repository_context_only_value": sum(
+                        row["cross_repository_context_only_value_heterogeneity"]
+                        for row in symbol_rows
+                    ),
+                },
+            },
             "unresolved_records": len(unresolved_rows),
-            "condition_class": dict(sorted(condition_class_counts.items())),
-            "condition_feature": dict(sorted(condition_feature_counts.items())),
         },
         "distributions": {
             "gates_per_source_unit": distribution_summary(gates_per_unit),
@@ -412,7 +425,10 @@ def analyze(index_rows: list[dict[str, Any]]) -> tuple[
             "gate_depth": distribution_summary(gate_depths),
             "branch_span_lines": distribution_summary(branch_spans),
         },
-        "repository_contexts": repository_context_rows,
+        "repository_contexts": {
+            "total": len(repository_context_rows),
+            "rows": repository_context_rows,
+        },
     }
     return (
         summary,

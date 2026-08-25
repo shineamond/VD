@@ -42,7 +42,7 @@ except ModuleNotFoundError:  # direct script execution from pipeline/macro
 
 AUDIT_NAME = "local_macro_sufficiency_audit"
 AUDIT_VERSION = 2
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def operation_activation(
@@ -679,60 +679,74 @@ def analyze(
             ),
         },
         "counts": {
-            "samples_with_relevant_gates": relevant_samples,
-            "sample_status": dict(sorted(status_counts.items())),
-            "gate_sample_relations": len(gate_rows),
-            "gate_status_by_relation": {
-                relation: dict(sorted(counts.items()))
-                for relation, counts in sorted(relation_status_counts.items())
+            "samples": {
+                "with_relevant_gates": relevant_samples,
+                "by_status": dict(sorted(status_counts.items())),
             },
-            "requires_external_environment_by_reason": dict(
-                sorted(
-                    Counter(
-                        row.get("unresolved_reason")
-                        for row in gate_rows
-                        if row["status"] == "requires_external_environment"
-                    ).items()
-                )
-            ),
-            "repository_consensus_candidate_pairs": len(repository_candidate_rows),
-            "repository_consensus_candidate_symbol_gate_sample_occurrences": sum(
-                row["candidate_gate_sample_relations"] for row in repository_candidate_rows
-            ),
-            "gate_sample_relations_with_repository_consensus_candidate": sum(
-                any(
-                    symbol.get("repository_evidence_candidate")
-                    for condition in row["condition_evidence"]
-                    for symbol in condition["symbols"]
-                )
-                for row in gate_rows
-            ),
-            "incompatible_relevance_branch_source_unit_repository_scope_partitions": incompatible_source_unit_repository_scope_partitions,
-            "incompatible_view_lower_bound_distribution": {
-                str(key): value for key, value in sorted(lower_bound_distribution.items())
+            "gate_relations": {
+                "total": len(gate_rows),
+                "status_by_relation": {
+                    relation: dict(sorted(counts.items()))
+                    for relation, counts in sorted(relation_status_counts.items())
+                },
             },
-            "incompatible_greedy_view_upper_bound_distribution": {
-                str(key): value for key, value in sorted(greedy_distribution.items())
-            },
-            "incompatible_minimum_requirement_partition_distribution": {
-                str(key): value for key, value in sorted(exact_distribution.items())
-            },
-            "incompatible_source_unit_repository_scope_partitions_with_exact_view_count_from_matching_simple_bounds": exact_view_count_units,
-            "conflicting_local_state_gate_sample_relations": sum(
-                1 for row in gate_rows if row["status"] == "conflicting_local_state"
-            ),
-            "conflicting_local_state_samples": len(
-                {row["sample_id"] for row in gate_rows if row["status"] == "conflicting_local_state"}
-            ),
-            "conflicting_local_state_source_unit_repository_scope_partitions": len(conflict_gate_rows_by_scope),
-            "incompatible_source_unit_repository_scope_partitions_with_local_conflicts": sum(
-                bool(
-                    conflict_gate_rows_by_scope.get(
-                        (row["source_unit_id"], row["repository_scope"])
+            "external_environment": {
+                "required_by_reason": dict(
+                    sorted(
+                        Counter(
+                            row.get("unresolved_reason")
+                            for row in gate_rows
+                            if row["status"] == "requires_external_environment"
+                        ).items()
                     )
-                )
-                for row in incompatible_rows
-            ),
+                ),
+            },
+            "repository_consensus": {
+                "candidate_pairs": len(repository_candidate_rows),
+                "candidate_symbol_gate_sample_occurrences": sum(
+                    row["candidate_gate_sample_relations"] for row in repository_candidate_rows
+                ),
+                "gate_sample_relations_with_candidate": sum(
+                    any(
+                        symbol.get("repository_evidence_candidate")
+                        for condition in row["condition_evidence"]
+                        for symbol in condition["symbols"]
+                    )
+                    for row in gate_rows
+                ),
+            },
+            "incompatible_relevance_branches": {
+                "source_unit_repository_scope_partitions": incompatible_source_unit_repository_scope_partitions,
+                "view_count_bounds": {
+                    "lower_bound_distribution": {
+                        str(key): value for key, value in sorted(lower_bound_distribution.items())
+                    },
+                    "greedy_upper_bound_distribution": {
+                        str(key): value for key, value in sorted(greedy_distribution.items())
+                    },
+                    "minimum_requirement_partition_distribution": {
+                        str(key): value for key, value in sorted(exact_distribution.items())
+                    },
+                    "partitions_with_exact_count_from_matching_simple_bounds": exact_view_count_units,
+                },
+                "partitions_with_local_conflicts": sum(
+                    bool(
+                        conflict_gate_rows_by_scope.get(
+                            (row["source_unit_id"], row["repository_scope"])
+                        )
+                    )
+                    for row in incompatible_rows
+                ),
+            },
+            "local_state_conflicts": {
+                "gate_sample_relations": sum(
+                    1 for row in gate_rows if row["status"] == "conflicting_local_state"
+                ),
+                "samples": len(
+                    {row["sample_id"] for row in gate_rows if row["status"] == "conflicting_local_state"}
+                ),
+                "source_unit_repository_scope_partitions": len(conflict_gate_rows_by_scope),
+            },
         },
         "count_invariants": {
             "sample_status_partition": sum(status_counts.values()) == relevant_samples,
@@ -758,9 +772,9 @@ def validate_inputs(
     target_audit = json.loads(target_audit_summary_path.read_text(encoding="utf-8"))
     if (
         target_audit.get("audit") != {"name": "target_macro_context_audit", "version": 3}
-        or target_audit.get("schema_version") != 4
+        or target_audit.get("schema_version") != 5
     ):
-        raise ValueError("local sufficiency requires target_macro_context_audit v3 schema 4")
+        raise ValueError("local sufficiency requires target_macro_context_audit v3 schema 5")
     if macro_audit.get("audit", {}).get("name") != "macro_corpus_audit":
         raise ValueError("invalid macro corpus audit input")
     macro_sha = sha256_file(macro_index_path)
@@ -809,11 +823,11 @@ def build(
     summary, gate_rows, sample_rows, repository_used, incompatible_rows = analyze(
         sample_gate_rows, macro_rows, repository_rows
     )
-    expected_incompatible_partitions = target_audit["counts"][
-        "incompatible_relevance_branch_source_unit_repository_scope_partitions"
+    expected_incompatible_partitions = target_audit["counts"]["incompatible_relevance_branches"][
+        "source_unit_repository_scope_partitions"
     ]
-    actual_incompatible_partitions = summary["counts"][
-        "incompatible_relevance_branch_source_unit_repository_scope_partitions"
+    actual_incompatible_partitions = summary["counts"]["incompatible_relevance_branches"][
+        "source_unit_repository_scope_partitions"
     ]
     summary["count_invariants"][
         "incompatible_source_unit_repository_scope_partitions_match_target_audit"

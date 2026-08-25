@@ -18,12 +18,6 @@ SELECTOR_VERSION = 1
 SCHEMA_VERSION = 1
 
 
-
-
-
-
-
-
 def requirement_vector(sample_row: dict[str, Any]) -> dict[int, int]:
     result: dict[int, int] = {}
     for gate in sample_row.get("gates", []):
@@ -485,12 +479,12 @@ def validate_inputs(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str,
     target = json.loads(args.target_audit_summary.read_text(encoding="utf-8"))
     local_summary = json.loads(args.local_summary.read_text(encoding="utf-8"))
     environment = json.loads(args.environment_summary.read_text(encoding="utf-8"))
-    if target.get("audit") != {"name": "target_macro_context_audit", "version": 3} or target.get("schema_version") != 4:
-        raise ValueError("selector v1 requires target_macro_context_audit v3 schema 4")
-    if local_summary.get("audit") != {"name": "local_macro_sufficiency_audit", "version": 2} or local_summary.get("schema_version") != 3:
-        raise ValueError("selector v1 requires local_macro_sufficiency_audit v2 schema 3")
-    if environment.get("audit") != {"name": "macro_environment_inference_audit", "version": 2} or environment.get("schema_version") != 2:
-        raise ValueError("selector v1 requires macro_environment_inference_audit v2 schema 2")
+    if target.get("audit") != {"name": "target_macro_context_audit", "version": 3} or target.get("schema_version") != 5:
+        raise ValueError("selector v1 requires target_macro_context_audit v3 schema 5")
+    if local_summary.get("audit") != {"name": "local_macro_sufficiency_audit", "version": 2} or local_summary.get("schema_version") != 4:
+        raise ValueError("selector v1 requires local_macro_sufficiency_audit v2 schema 4")
+    if environment.get("audit") != {"name": "macro_environment_inference_audit", "version": 2} or environment.get("schema_version") != 3:
+        raise ValueError("selector v1 requires macro_environment_inference_audit v2 schema 3")
     if environment.get("policy", {}).get("selection_effect") is not False:
         raise ValueError("environment audit must remain selection-effect false")
     checks = [

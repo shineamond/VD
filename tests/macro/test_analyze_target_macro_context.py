@@ -128,9 +128,9 @@ class TargetMacroContextAuditTests(unittest.TestCase):
         symbol_map = {row["symbol"]: row for row in symbols}
         self.assertEqual(symbol_map["FEATURE"]["relevant_sample_support"], 2)
         self.assertEqual(symbol_map["INNER"]["relevant_sample_support"], 1)
-        self.assertEqual(summary["counts"]["incompatible_relevance_branch_gate_pairs"], 1)
-        self.assertEqual(summary["counts"]["incompatible_relevance_branch_source_unit_repository_scope_partitions"], 1)
-        self.assertEqual(summary["counts"]["incompatible_relevance_branch_samples"], 2)
+        self.assertEqual(summary["counts"]["incompatible_relevance_branches"]["gate_pairs"], 1)
+        self.assertEqual(summary["counts"]["incompatible_relevance_branches"]["source_unit_repository_scope_partitions"], 1)
+        self.assertEqual(summary["counts"]["incompatible_relevance_branches"]["samples"], 2)
         self.assertEqual(len(ambiguous), 1)
         self.assertIn("incompatible_relevance_branches", ambiguous[0]["reasons"])
         required = ambiguous[0]["incompatible_gates"][0]["required_branches"]
@@ -147,12 +147,12 @@ class TargetMacroContextAuditTests(unittest.TestCase):
         self.assertEqual(samples[0]["boundary_evidence_class"], "tail_boundary_crossing")
         self.assertEqual(summary["counts"]["samples"]["with_boundary_crossing"], 1)
         self.assertEqual(
-            summary["counts"]["boundary_crossing_gate_sample_pairs_by_kind"],
+            summary["counts"]["gate_relations"]["boundary_crossing_pairs_by_kind"],
             {"tail_boundary_crossing": 1},
         )
         self.assertNotIn("boundary_crossing_gate_pairs_by_kind", summary["counts"])
-        self.assertEqual(summary["counts"]["boundary_crossing_source_unit_repository_scope_partitions"], 1)
-        self.assertEqual(summary["counts"]["malformed_overlap_source_unit_repository_scope_partitions"], 0)
+        self.assertEqual(summary["counts"]["source_unit_repository_scope_partitions"]["with_boundary_crossing"], 1)
+        self.assertEqual(summary["counts"]["source_unit_repository_scope_partitions"]["with_malformed_overlap"], 0)
         self.assertEqual(len(ambiguous), 1)
         self.assertIn("relevance_span_boundary_crossing", ambiguous[0]["reasons"])
         self.assertEqual(ambiguous[0]["boundary_crossing_sample_ids"], ["primevul_1"])
@@ -202,7 +202,7 @@ class TargetMacroContextAuditTests(unittest.TestCase):
             samples[0]["boundary_evidence_class"], "head_and_tail_boundary_crossing"
         )
         self.assertEqual(
-            summary["counts"]["boundary_crossing_samples_by_class"],
+            summary["counts"]["gate_relations"]["boundary_crossing_samples_by_class"],
             {"head_and_tail_boundary_crossing": 1},
         )
 
@@ -225,8 +225,8 @@ class TargetMacroContextAuditTests(unittest.TestCase):
         )
         self.assertEqual(samples[0]["gates"][0]["relation"], "malformed_overlap")
         self.assertIsNone(samples[0]["boundary_evidence_class"])
-        self.assertEqual(summary["counts"]["boundary_crossing_source_unit_repository_scope_partitions"], 0)
-        self.assertEqual(summary["counts"]["malformed_overlap_source_unit_repository_scope_partitions"], 1)
+        self.assertEqual(summary["counts"]["source_unit_repository_scope_partitions"]["with_boundary_crossing"], 0)
+        self.assertEqual(summary["counts"]["source_unit_repository_scope_partitions"]["with_malformed_overlap"], 1)
         self.assertNotIn("relevance_span_boundary_crossing", ambiguous[0]["reasons"])
         self.assertEqual(ambiguous[0]["boundary_crossing_sample_ids"], [])
         self.assertEqual(ambiguous[0]["malformed_overlap_sample_ids"], ["primevul_1"])
@@ -241,9 +241,9 @@ class TargetMacroContextAuditTests(unittest.TestCase):
         row["benchmark_projects"] = ["demo", "other"]
         row["repository_contexts"] = ["github.com/acme/demo", "github.com/acme/other"]
         summary, _, _, attention = analyze_target_macro_context.analyze([left, right], [row])
-        self.assertEqual(summary["counts"]["source_unit_repository_scope_partitions"], 2)
+        self.assertEqual(summary["counts"]["source_unit_repository_scope_partitions"]["total"], 2)
         self.assertNotIn("repository_scopes", summary["counts"])
-        self.assertEqual(summary["counts"]["incompatible_relevance_branch_source_unit_repository_scope_partitions"], 0)
+        self.assertEqual(summary["counts"]["incompatible_relevance_branches"]["source_unit_repository_scope_partitions"], 0)
         self.assertEqual(attention, [])
 
     def test_canonical_snippet_uses_entire_source_as_relevance_span(self) -> None:

@@ -24,17 +24,11 @@ except ModuleNotFoundError:  # direct script execution from pipeline/macro
 
 AUDIT_NAME = "macro_environment_inference_audit"
 AUDIT_VERSION = 2
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 POLICY_NAME = "translation_unit_conditioned_repository_prior"
 POLICY_VERSION = 2
 MIN_DEFINE_SOURCE_UNIT_SUPPORT = 2
 REQUIRED_DOMINANT_DEFINE_VALUE_RATIO = 1.0
-
-
-
-
-
-
 
 
 def repository_prior_policy(row: dict[str, Any]) -> tuple[bool, list[str]]:
@@ -378,18 +372,32 @@ def analyze(
             ),
         },
         "counts": {
-            "repository_symbol_priors": len(repository_prior_rows),
-            "repository_symbol_priors_eligible": sum(row["repository_prior_eligible"] for row in repository_prior_rows),
-            "translation_unit_symbol_evidence_rows": len(role_rows),
-            "translation_unit_symbol_assignment_candidates": sum(row["assignment_candidate_eligible"] for row in role_rows),
-            "translation_unit_symbol_assignment_candidates_used": sum(row["gate_sample_relation_occurrences"] > 0 for row in role_rows),
-            "translation_unit_prior_gate_sample_occurrences": sum(role_usage.values()),
-            "gate_sample_relations": len(inferred_gate_rows),
-            "gate_environment_status": dict(sorted(status_counts.items())),
-            "source_unit_repository_scope_partitions": len(partition_rows),
-            "source_unit_repository_scope_partition_status": dict(sorted(partition_status_counts.items())),
-            "unresolved_environment_gate_sample_relations": len(unresolved_rows),
-            "conflicting_environment_gate_sample_relations": len(conflict_rows),
+            "repository_priors": {
+                "symbol_priors": len(repository_prior_rows),
+                "eligible_symbol_priors": sum(
+                    row["repository_prior_eligible"] for row in repository_prior_rows
+                ),
+            },
+            "translation_unit_evidence": {
+                "symbol_evidence_rows": len(role_rows),
+                "assignment_candidates": sum(
+                    row["assignment_candidate_eligible"] for row in role_rows
+                ),
+                "assignment_candidates_used": sum(
+                    row["gate_sample_relation_occurrences"] > 0 for row in role_rows
+                ),
+                "prior_gate_sample_occurrences": sum(role_usage.values()),
+            },
+            "gate_relations": {
+                "total": len(inferred_gate_rows),
+                "by_status": dict(sorted(status_counts.items())),
+                "unresolved": len(unresolved_rows),
+                "conflicting": len(conflict_rows),
+            },
+            "source_unit_repository_scope_partitions": {
+                "total": len(partition_rows),
+                "by_status": dict(sorted(partition_status_counts.items())),
+            },
         },
         "count_invariants": {
             "gate_status_partition": sum(status_counts.values()) == len(inferred_gate_rows),
@@ -428,8 +436,8 @@ def validate_inputs(
     sample_context_path: Path,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     local_summary = json.loads(local_summary_path.read_text(encoding="utf-8"))
-    if local_summary.get("audit") != {"name": "local_macro_sufficiency_audit", "version": 2} or local_summary.get("schema_version") != 3:
-        raise ValueError("macro environment audit requires local_macro_sufficiency_audit v2 schema 3")
+    if local_summary.get("audit") != {"name": "local_macro_sufficiency_audit", "version": 2} or local_summary.get("schema_version") != 4:
+        raise ValueError("macro environment audit requires local_macro_sufficiency_audit v2 schema 4")
     for filename, path in {
         "gate_sufficiency.jsonl": gate_path,
         "sample_sufficiency.jsonl": sample_path,

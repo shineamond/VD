@@ -98,18 +98,18 @@ class MacroCorpusAuditTests(unittest.TestCase):
             summary, symbols, symbol_repository_contexts, conditions, heterogeneous, unresolved
         ) = analyze_macro_corpus.analyze(rows)
 
-        self.assertEqual(summary["counts"]["source_units"], 2)
-        self.assertEqual(summary["counts"]["units_with_gates"], 2)
-        self.assertEqual(summary["counts"]["conditions"], 2)
-        self.assertEqual(summary["counts"]["heterogeneous_symbols"], 1)
-        self.assertEqual(summary["counts"]["symbol_repository_context_pairs"], 1)
-        self.assertEqual(summary["counts"]["heterogeneous_symbol_repository_context_pairs"], 1)
-        self.assertEqual(summary["counts"]["by_source_mode"], {"canonical_snippet": 1, "full_file": 1})
+        self.assertEqual(summary["counts"]["source_units"]["total"], 2)
+        self.assertEqual(summary["counts"]["source_units"]["features"]["with_gates"], 2)
+        self.assertEqual(summary["counts"]["conditions"]["total"], 2)
+        self.assertEqual(summary["counts"]["symbols"]["heterogeneity"]["global"], 1)
+        self.assertEqual(summary["counts"]["symbols"]["repository_context_pairs"], 1)
+        self.assertEqual(summary["counts"]["symbols"]["heterogeneity"]["repository_context_pairs"], 1)
+        self.assertEqual(summary["counts"]["source_units"]["by_source_mode"], {"canonical_snippet": 1, "full_file": 1})
         self.assertEqual(len(conditions), 2)
         self.assertEqual(conditions[0]["defined_symbols"], [])
         self.assertEqual(conditions[0]["value_identifiers"], ["FEATURE"])
         self.assertTrue(conditions[0]["condition_features"]["has_value_identifier"])
-        self.assertEqual(summary["counts"]["condition_feature"]["has_value_identifier"], 2)
+        self.assertEqual(summary["counts"]["conditions"]["feature_occurrences"]["has_value_identifier"], 2)
         self.assertEqual(unresolved, [])
 
         feature = symbols[0]
@@ -135,8 +135,8 @@ class MacroCorpusAuditTests(unittest.TestCase):
         self.assertTrue(feature["all_repository_contexts_homogeneous"])
         self.assertTrue(feature["cross_repository_context_only_value_heterogeneity"])
         self.assertEqual(feature["heterogeneous_repository_context_count"], 0)
-        self.assertEqual(summary["counts"]["globally_heterogeneous_but_all_repository_contexts_homogeneous"], 1)
-        self.assertEqual(summary["counts"]["cross_repository_context_only_value_heterogeneous_symbols"], 1)
+        self.assertEqual(summary["counts"]["symbols"]["heterogeneity"]["global_with_all_repository_contexts_homogeneous"], 1)
+        self.assertEqual(summary["counts"]["symbols"]["heterogeneity"]["cross_repository_context_only_value"], 1)
         self.assertEqual(len(symbol_repository_contexts), 2)
         self.assertTrue(all(not row["is_heterogeneous"] for row in symbol_repository_contexts))
         self.assertEqual(heterogeneous, [feature])
@@ -145,9 +145,9 @@ class MacroCorpusAuditTests(unittest.TestCase):
         row = index_row("unit_1", "1")
         row["repository_contexts"] = ["github.com/acme/a", "github.com/acme/b"]
         summary, symbols, repository_rows, _, _, _ = analyze_macro_corpus.analyze([row])
-        self.assertEqual(summary["counts"]["source_units"], 1)
+        self.assertEqual(summary["counts"]["source_units"]["total"], 1)
         self.assertEqual(summary["counts"]["macro_facts"]["defines"], 1)
-        self.assertEqual(summary["counts"]["symbol_repository_context_pairs"], 2)
+        self.assertEqual(summary["counts"]["symbols"]["repository_context_pairs"], 2)
         self.assertEqual({r["repository_context"] for r in repository_rows}, {"github.com/acme/a", "github.com/acme/b"})
         self.assertEqual(symbols[0]["repository_context_support"], 2)
 
@@ -156,7 +156,7 @@ class MacroCorpusAuditTests(unittest.TestCase):
         row["structure_status"] = "malformed"
         row["structure_errors"] = [{"line": 1, "kind": "unclosed_gate"}]
         summary, _, _, _, _, unresolved = analyze_macro_corpus.analyze([row])
-        self.assertEqual(summary["counts"]["structure_status"], {"malformed": 1})
+        self.assertEqual(summary["counts"]["source_units"]["structure_status"], {"malformed": 1})
         self.assertEqual(unresolved[0]["kind"], "preprocessor_structure_error")
 
 

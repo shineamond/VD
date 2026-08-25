@@ -40,6 +40,27 @@ class PrimeVulAdapterTests(unittest.TestCase):
         self.assertIsNone(primevul.language_from_filename("x.h"))
         self.assertIsNone(primevul.language_from_filename(None))
 
+    def test_metadata_join_manifest_is_structured(self):
+        audit = {
+            "matched_v0.1": 10,
+            "unmatched_original": 2,
+            "v0.1_only": 0,
+            "ambiguous_matches": 0,
+            "commit_id_equal": 9,
+            "commit_id_string_mismatch": 1,
+            "original_hash_equals_v0.1_func_hash": 7,
+            "file_info_entries": 8,
+            "file_info_match": 6,
+            "language_counts": {"c": 4, "cpp": 2},
+            "language_unresolved_counts": {"no_file_info": 4},
+        }
+        manifest = primevul.format_metadata_join_manifest(audit)
+        self.assertEqual(manifest["commit_id"], {"equal": 9, "string_mismatch": 1})
+        self.assertEqual(manifest["rows"]["matched_v0.1"], 10)
+        self.assertEqual(manifest["file_info"], {"entries": 8, "matched": 6})
+        self.assertEqual(manifest["language"]["resolved_counts"], {"c": 4, "cpp": 2})
+        self.assertNotIn("commit_id_equal", manifest)
+
     def test_canonical_meta_is_sparse(self):
         source = raw(7, 1, None)
         item = primevul.canonicalize(source, "train")
