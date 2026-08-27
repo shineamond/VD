@@ -60,17 +60,9 @@ class MaterializationError(ValueError):
     pass
 
 
-
-
-
-
-
-
 def write_json(path: Path, value: dict[str, Any]) -> None:
     data = (json.dumps(value, sort_keys=True, indent=2) + "\n").encode("utf-8")
     atomic_write_bytes(path, data)
-
-
 
 
 class JsonlStreamWriter:
@@ -319,8 +311,8 @@ def validate_inputs(args: argparse.Namespace) -> dict[str, Any]:
     presence_summary = json.loads(args.presence_summary.read_text())
     builtin_profile = load_builtin_profile(args.frontend_builtin_profile)
 
-    if sat_summary.get("selector") != {"name": "macro_view_sat_selector", "version": 1}:
-        raise ValueError("requires SAT macro view selector v1")
+    if sat_summary.get("selector") != {"name": "macro_view_sat_selector", "version": 2}:
+        raise ValueError("requires SAT macro view selector v2")
     if presence_summary.get("audit") != {"name": "target_presence_condition_audit", "version": 1}:
         raise ValueError("requires target presence condition audit v1")
     if sha256_file(args.source_units) != source_summary["outputs"]["source_units"]["sha256"]:
@@ -635,7 +627,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
         "dataset": "primevul",
         "scope": {
             "label_blind": True,
-            "selection_input": "macro_view_selector_sat/v1",
+            "selection_input": "macro_view_selector_sat/v2",
             "partial_run": only_view_ids is not None,
             "requested_view_ids": sorted(only_view_ids) if only_view_ids is not None else None,
             "resolution_policy": (

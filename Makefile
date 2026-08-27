@@ -18,7 +18,6 @@ PRIMEVUL_MACRO_AUDIT ?= $(DATA_ROOT)/processed/primevul/macro_audit
 PRIMEVUL_MACRO_TARGET_AUDIT ?= $(DATA_ROOT)/processed/primevul/macro_target_audit
 PRIMEVUL_MACRO_LOCAL_SUFFICIENCY ?= $(DATA_ROOT)/processed/primevul/macro_local_sufficiency
 PRIMEVUL_MACRO_ENVIRONMENT ?= $(DATA_ROOT)/processed/primevul/macro_environment_audit
-PRIMEVUL_MACRO_VIEW ?= $(DATA_ROOT)/processed/primevul/macro_view_selector
 PRIMEVUL_MACRO_TARGET_PRESENCE ?= $(DATA_ROOT)/processed/primevul/macro_target_presence_conditions
 PRIMEVUL_MACRO_VIEW_SAT ?= $(DATA_ROOT)/processed/primevul/macro_view_selector_sat
 PRIMEVUL_MACRO_MATERIALIZED_SAT ?= $(DATA_ROOT)/processed/primevul/macro_view_materialized_sat_v2
@@ -35,7 +34,7 @@ PRIMEVUL_FRONTEND_BUILTIN_PROFILE := manifests/macro/frontend_builtin_profile_v1
 	primevul-macro-extract check-primevul-macro-extract primevul-macro-audit \
 	check-primevul-macro-audit primevul-macro-target-audit check-primevul-macro-target-audit \
 	primevul-macro-local-sufficiency check-primevul-macro-local-sufficiency \
-	primevul-macro-environment-audit check-primevul-macro-environment-audit primevul-macro-view-select check-primevul-macro-view-select \
+	primevul-macro-environment-audit check-primevul-macro-environment-audit \
 	primevul-macro-target-presence check-primevul-macro-target-presence primevul-macro-view-sat-select check-primevul-macro-view-sat-select \
 	primevul-macro-view-sat-materialize check-primevul-macro-view-sat-materialize \
 	primevul-macro-view-default-off-materialize check-primevul-macro-view-default-off-materialize \
@@ -176,16 +175,6 @@ check-primevul-macro-environment-audit:
 	@echo "PrimeVul macro environment inference audit determinism: PASS"
 	rm -rf "$(PRIMEVUL_MACRO_ENVIRONMENT).check"
 
-primevul-macro-view-select:
-	python3 pipeline/macro/select_macro_view.py --sample-gates "$(PRIMEVUL_MACRO_TARGET_AUDIT)/sample_gates.jsonl" --target-audit-summary "$(PRIMEVUL_MACRO_TARGET_AUDIT)/summary.json" --sample-sufficiency "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/sample_sufficiency.jsonl" --gate-sufficiency "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/gate_sufficiency.jsonl" --incompatible-partitions "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/incompatible_source_unit_repository_scope_partitions.jsonl" --local-summary "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/summary.json" --environment-summary "$(PRIMEVUL_MACRO_ENVIRONMENT)/summary.json" --output-dir "$(PRIMEVUL_MACRO_VIEW)"
-
-check-primevul-macro-view-select:
-	python3 pipeline/macro/select_macro_view.py --sample-gates "$(PRIMEVUL_MACRO_TARGET_AUDIT)/sample_gates.jsonl" --target-audit-summary "$(PRIMEVUL_MACRO_TARGET_AUDIT)/summary.json" --sample-sufficiency "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/sample_sufficiency.jsonl" --gate-sufficiency "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/gate_sufficiency.jsonl" --incompatible-partitions "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/incompatible_source_unit_repository_scope_partitions.jsonl" --local-summary "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/summary.json" --environment-summary "$(PRIMEVUL_MACRO_ENVIRONMENT)/summary.json" --output-dir "$(PRIMEVUL_MACRO_VIEW).check"
-	cmp "$(PRIMEVUL_MACRO_VIEW)/summary.json" "$(PRIMEVUL_MACRO_VIEW).check/summary.json"
-	cmp "$(PRIMEVUL_MACRO_VIEW)/macro_views.jsonl" "$(PRIMEVUL_MACRO_VIEW).check/macro_views.jsonl"
-	cmp "$(PRIMEVUL_MACRO_VIEW)/sample_view_assignments.jsonl" "$(PRIMEVUL_MACRO_VIEW).check/sample_view_assignments.jsonl"
-	@echo "PrimeVul macro view selector determinism: PASS"
-	rm -rf "$(PRIMEVUL_MACRO_VIEW).check"
 
 primevul-macro-target-presence:
 	python3 pipeline/macro/derive_target_presence_conditions.py --sample-gates "$(PRIMEVUL_MACRO_TARGET_AUDIT)/sample_gates.jsonl" --target-audit-summary "$(PRIMEVUL_MACRO_TARGET_AUDIT)/summary.json" --gate-sufficiency "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/gate_sufficiency.jsonl" --local-summary "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/summary.json" --output-dir "$(PRIMEVUL_MACRO_TARGET_PRESENCE)"
@@ -198,14 +187,13 @@ check-primevul-macro-target-presence:
 	rm -rf "$(PRIMEVUL_MACRO_TARGET_PRESENCE).check"
 
 primevul-macro-view-sat-select:
-	python3 pipeline/macro/run_macro_view_sat_chunked.py --selector pipeline/macro/select_macro_view_sat.py --presence-conditions "$(PRIMEVUL_MACRO_TARGET_PRESENCE)/sample_presence_conditions.jsonl" --presence-summary "$(PRIMEVUL_MACRO_TARGET_PRESENCE)/summary.json" --baseline-views "$(PRIMEVUL_MACRO_VIEW)/macro_views.jsonl" --baseline-assignments "$(PRIMEVUL_MACRO_VIEW)/sample_view_assignments.jsonl" --baseline-summary "$(PRIMEVUL_MACRO_VIEW)/summary.json" --output-dir "$(PRIMEVUL_MACRO_VIEW_SAT)" --chunk-size 100
+	python3 pipeline/macro/run_macro_view_sat_chunked.py --selector pipeline/macro/select_macro_view_sat.py --presence-conditions "$(PRIMEVUL_MACRO_TARGET_PRESENCE)/sample_presence_conditions.jsonl" --presence-summary "$(PRIMEVUL_MACRO_TARGET_PRESENCE)/summary.json" --sample-sufficiency "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/sample_sufficiency.jsonl" --local-summary "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/summary.json" --output-dir "$(PRIMEVUL_MACRO_VIEW_SAT)" --chunk-size 2000
 
 check-primevul-macro-view-sat-select:
-	python3 pipeline/macro/run_macro_view_sat_chunked.py --selector pipeline/macro/select_macro_view_sat.py --presence-conditions "$(PRIMEVUL_MACRO_TARGET_PRESENCE)/sample_presence_conditions.jsonl" --presence-summary "$(PRIMEVUL_MACRO_TARGET_PRESENCE)/summary.json" --baseline-views "$(PRIMEVUL_MACRO_VIEW)/macro_views.jsonl" --baseline-assignments "$(PRIMEVUL_MACRO_VIEW)/sample_view_assignments.jsonl" --baseline-summary "$(PRIMEVUL_MACRO_VIEW)/summary.json" --output-dir "$(PRIMEVUL_MACRO_VIEW_SAT).check" --chunk-size 100
+	python3 pipeline/macro/run_macro_view_sat_chunked.py --selector pipeline/macro/select_macro_view_sat.py --presence-conditions "$(PRIMEVUL_MACRO_TARGET_PRESENCE)/sample_presence_conditions.jsonl" --presence-summary "$(PRIMEVUL_MACRO_TARGET_PRESENCE)/summary.json" --sample-sufficiency "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/sample_sufficiency.jsonl" --local-summary "$(PRIMEVUL_MACRO_LOCAL_SUFFICIENCY)/summary.json" --output-dir "$(PRIMEVUL_MACRO_VIEW_SAT).check" --chunk-size 2000
 	cmp "$(PRIMEVUL_MACRO_VIEW_SAT)/summary.json" "$(PRIMEVUL_MACRO_VIEW_SAT).check/summary.json"
 	cmp "$(PRIMEVUL_MACRO_VIEW_SAT)/sat_macro_views.jsonl" "$(PRIMEVUL_MACRO_VIEW_SAT).check/sat_macro_views.jsonl"
 	cmp "$(PRIMEVUL_MACRO_VIEW_SAT)/sat_sample_view_assignments.jsonl" "$(PRIMEVUL_MACRO_VIEW_SAT).check/sat_sample_view_assignments.jsonl"
-	cmp "$(PRIMEVUL_MACRO_VIEW_SAT)/v1_sat_divergences.jsonl" "$(PRIMEVUL_MACRO_VIEW_SAT).check/v1_sat_divergences.jsonl"
 	@echo "PrimeVul SAT macro view selector determinism: PASS"
 	rm -rf "$(PRIMEVUL_MACRO_VIEW_SAT).check"
 
@@ -301,7 +289,6 @@ primevul-macro:
 	$(MAKE) primevul-macro-local-sufficiency
 	$(MAKE) primevul-macro-target-presence
 	$(MAKE) primevul-macro-environment-audit
-	$(MAKE) primevul-macro-view-select
 	$(MAKE) primevul-macro-view-sat-select
 
 check-primevul-macro:
@@ -312,7 +299,6 @@ check-primevul-macro:
 	$(MAKE) check-primevul-macro-local-sufficiency
 	$(MAKE) check-primevul-macro-target-presence
 	$(MAKE) check-primevul-macro-environment-audit
-	$(MAKE) check-primevul-macro-view-select
 	$(MAKE) check-primevul-macro-view-sat-select
 
 all:

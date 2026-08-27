@@ -12,10 +12,7 @@ from pathlib import Path
 ARTIFACTS = (
     "sat_macro_views.jsonl",
     "sat_sample_view_assignments.jsonl",
-    "v1_sat_divergences.jsonl",
 )
-
-
 
 
 try:
@@ -23,21 +20,26 @@ try:
 except ModuleNotFoundError:  # direct script execution from pipeline/macro
     from artifact_io import iter_jsonl
 
-def partition_plan_info(presence_path: Path, assignments_path: Path) -> tuple[int, int]:
+def partition_plan_info(presence_path: Path, sample_sufficiency_path: Path) -> tuple[int, int]:
     sample_meta = {}
     for row in iter_jsonl(presence_path):
         sample_meta[row["sample_id"]] = (
             (row["source_unit_id"], row["repository_scope"]),
             row.get("constraint_status") != "unconstrained",
         )
+    local_status = {row["sample_id"]: row["overall_status"] for row in iter_jsonl(sample_sufficiency_path)}
     partitions = set()
     constrained_partitions = set()
-    for row in iter_jsonl(assignments_path):
-        if row.get("selected_view_id") is not None:
-            key, constrained = sample_meta[row["sample_id"]]
-            partitions.add(key)
-            if constrained:
-                constrained_partitions.add(key)
+    for sample_id, (key, constrained) in sample_meta.items():
+        status = local_status.get(sample_id)
+        blocked_or_deferred = status == "conflicting_local_state" or status in {
+            "boundary_crossing_deferred", "malformed_preprocessor_deferred"
+        }
+        if blocked_or_deferred:
+            continue
+        partitions.add(key)
+        if constrained:
+            constrained_partitions.add(key)
     ordered = sorted(partitions)
     index_by_key = {key: index for index, key in enumerate(ordered, 1)}
     last_constrained = max((index_by_key[key] for key in constrained_partitions), default=0)
@@ -104,7 +106,7 @@ def run(args) -> dict[str, object]:
         chunk_records, start = [], 1
 
     total_partitions, last_constrained_partition = partition_plan_info(
-        args.presence_conditions, args.baseline_assignments
+        args.presence_conditions, args.sample_sufficiency
     )
     if start > total_partitions + 1:
         raise ValueError("resume chunks extend beyond selected partition count")
@@ -125,9 +127,8 @@ def run(args) -> dict[str, object]:
             sys.executable, str(args.selector),
             "--presence-conditions", str(args.presence_conditions),
             "--presence-summary", str(args.presence_summary),
-            "--baseline-views", str(args.baseline_views),
-            "--baseline-assignments", str(args.baseline_assignments),
-            "--baseline-summary", str(args.baseline_summary),
+            "--sample-sufficiency", str(args.sample_sufficiency),
+            "--local-summary", str(args.local_summary),
             "--output-dir", str(chunk_dir),
             "--partition-start", str(start),
             "--partition-end", str(end),
@@ -166,11 +167,8 @@ def run(args) -> dict[str, object]:
         "samples": artifacts["sat_sample_view_assignments.jsonl"]["rows"],
         "sat_macro_views": artifacts["sat_macro_views.jsonl"]["rows"],
         "individually_unsat_target_presence_samples": sum(s["counts"]["individually_unsat_target_presence_samples"] for s in chunk_summaries),
-        "baseline_view_split_by_sat": sum(s["counts"]["baseline_view_split_by_sat"] for s in chunk_summaries),
-        "baseline_views_merged_by_sat": sum(s["counts"]["baseline_views_merged_by_sat"] for s in chunk_summaries),
         "modeled_condition_terms": sum(s["counts"]["modeled_condition_terms"] for s in chunk_summaries),
         "opaque_condition_terms": sum(s["counts"]["opaque_condition_terms"] for s in chunk_summaries),
-        "divergences": artifacts["v1_sat_divergences.jsonl"]["rows"],
     }
     template = chunk_summaries[0]
     summary = {
@@ -217,9 +215,8 @@ def parse_args():
     parser.add_argument("--selector", type=Path, default=Path(__file__).with_name("select_macro_view_sat.py"))
     parser.add_argument("--presence-conditions", type=Path, required=True)
     parser.add_argument("--presence-summary", type=Path, required=True)
-    parser.add_argument("--baseline-views", type=Path, required=True)
-    parser.add_argument("--baseline-assignments", type=Path, required=True)
-    parser.add_argument("--baseline-summary", type=Path, required=True)
+    parser.add_argument("--sample-sufficiency", type=Path, required=True)
+    parser.add_argument("--local-summary", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--chunk-size", type=int, default=1000)
     parser.add_argument("--keep-chunks", action="store_true")

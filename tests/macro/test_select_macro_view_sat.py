@@ -144,6 +144,58 @@ class SelectMacroViewSatTests(unittest.TestCase):
         self.assertIsNone(m.entailed_defined_state(expression, "A"))
         self.assertIsNone(m.entailed_defined_state(expression, "B"))
 
+    def test_local_conflict_blocks_without_baseline_selector(self) -> None:
+        row = sample_row(
+            "s",
+            condition_term("defined(A)", condition_class="defined_only", symbols=["A"]),
+        )
+        row["constraint_status"] = "constrained"
+        summary, views, assignments = m.analyze(
+            [row],
+            [{"sample_id": "s", "overall_status": "conflicting_local_state"}],
+        )
+        self.assertEqual(summary["selector"]["version"], 2)
+        self.assertEqual(views, [])
+        self.assertEqual(assignments[0]["selection_status"], "blocked_local_target_conflict")
+        self.assertIsNone(assignments[0]["selected_view_id"])
+
+    def test_deferred_without_baseline_selector(self) -> None:
+        row = sample_row(
+            "s",
+            condition_term("defined(A)", condition_class="defined_only", symbols=["A"]),
+        )
+        row["constraint_status"] = "constrained"
+        _, views, assignments = m.analyze(
+            [row],
+            [{"sample_id": "s", "overall_status": "boundary_crossing_deferred"}],
+        )
+        self.assertEqual(views, [])
+        self.assertEqual(assignments[0]["selection_status"], "deferred_boundary_or_structure")
+
+    def test_sat_selector_partitions_opposite_requirements_directly(self) -> None:
+        left = sample_row(
+            "a",
+            condition_term("defined(A)", condition_class="defined_only", symbols=["A"]),
+        )
+        right = sample_row(
+            "b",
+            condition_term(
+                "defined(A)", required_truth=False, condition_class="defined_only", symbols=["A"]
+            ),
+        )
+        for row in (left, right):
+            row["constraint_status"] = "constrained"
+        local_rows = [
+            {"sample_id": "a", "overall_status": "requires_external_environment"},
+            {"sample_id": "b", "overall_status": "requires_external_environment"},
+        ]
+        _, views, assignments = m.analyze([left, right], local_rows)
+        self.assertEqual(len(views), 2)
+        self.assertEqual(
+            {row["selection_status"] for row in assignments},
+            {"selected_target_compatible_with_assumptions"},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
