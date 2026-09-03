@@ -1,0 +1,19 @@
+{
+  "name": "parser_compatibility_defines",
+  "version": 1,
+  "selection": "token_present_without_source_local_define_or_undef",
+  "definitions": [
+    {
+      "token": "IN",
+      "define": "IN"
+    },
+    {
+      "token": "OUT",
+      "define": "OUT"
+    },
+    {
+      "token": "__always_inline",
+      "define": "__always_inline=inline"
+    }
+  ]
+}

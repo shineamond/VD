@@ -29,7 +29,7 @@ except ModuleNotFoundError:
     from pipeline.macro.artifact_io import iter_jsonl, sha256_file
 
 
-RUNNER = {"name": "joern_parse_method_runner", "version": 1}
+RUNNER = {"name": "joern_parse_method_runner", "version": 2}
 SCHEMA_VERSION = 1
 
 
@@ -191,6 +191,7 @@ def run_parse_attempt(
     work_dir: Path,
     env: dict[str, str],
     log_path: Path,
+    frontend_defines: list[str],
 ) -> bool:
     command = [
         str(joern_home / "joern-parse"),
@@ -201,6 +202,10 @@ def run_parse_attempt(
         "-o",
         str(cpg_path),
     ]
+    if frontend_defines:
+        command.append("--frontend-args")
+        for define in frontend_defines:
+            command.extend(("--define", define))
     return_code = run_command(
         command,
         cwd=work_dir,
@@ -285,6 +290,30 @@ def attach_attempt_result(
     return recovered
 
 
+def merge_incomplete_attempts(
+    successful_attempts: list[tuple[dict[str, Any], list[dict[str, Any]]]],
+) -> list[tuple[dict[str, Any], str]]:
+    if not successful_attempts:
+        raise ValueError("cannot merge without a successful parse attempt")
+
+    last_attempt, last_recovery = successful_attempts[-1]
+    selected: dict[str, tuple[dict[str, Any], str]] = {
+        result["sample_id"]: (result, last_attempt["language"])
+        for result in last_recovery
+    }
+    resolved: set[str] = set()
+    for attempt, recovery in successful_attempts:
+        for result in recovery:
+            sample_id = result["sample_id"]
+            if (
+                result["terminal_status"] == "target_method_resolved"
+                and sample_id not in resolved
+            ):
+                selected[sample_id] = (result, attempt["language"])
+                resolved.add(sample_id)
+    return [selected[sample_id] for sample_id in sorted(selected)]
+
+
 def parse_view(
     row: dict[str, Any],
     contexts: dict[str, dict[str, Any]],
@@ -315,8 +344,7 @@ def parse_view(
     )
     attempts_log: list[dict[str, Any]] = []
     any_parse_success = False
-    last_recovery: list[dict[str, Any]] | None = None
-    last_attempt: dict[str, Any] | None = None
+    successful_attempts: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
 
     for attempt in row["parse_attempts"]:
         attempt_index = attempt["attempt_index"]
@@ -338,15 +366,17 @@ def parse_view(
             work_dir=work_dir,
             env=env,
             log_path=logs_root / f"{view_id}.attempt{attempt_index}.parse.log",
+            frontend_defines=list(attempt.get("frontend_defines", [])),
         )
         if not parse_ok:
-            attempts_log.append(
-                {
-                    "attempt_index": attempt_index,
-                    "language": attempt["language"],
-                    "status": "parse_failed",
-                }
-            )
+            attempt_log = {
+                "attempt_index": attempt_index,
+                "language": attempt["language"],
+                "status": "parse_failed",
+            }
+            if attempt.get("frontend_defines"):
+                attempt_log["frontend_defines"] = list(attempt["frontend_defines"])
+            attempts_log.append(attempt_log)
             continue
 
         any_parse_success = True
@@ -372,21 +402,21 @@ def parse_view(
         )
         target_viable = resolved_count == len(recovered)
 
-        attempts_log.append(
-            {
-                "attempt_index": attempt_index,
-                "language": attempt["language"],
-                "status": (
-                    "parse_succeeded_target_viable"
-                    if target_viable
-                    else "parse_succeeded_target_incomplete"
-                ),
-                "resolved_target_samples": resolved_count,
-                "selected_sample_count": len(recovered),
-            }
-        )
-        last_recovery = recovered
-        last_attempt = attempt
+        attempt_log = {
+            "attempt_index": attempt_index,
+            "language": attempt["language"],
+            "status": (
+                "parse_succeeded_target_viable"
+                if target_viable
+                else "parse_succeeded_target_incomplete"
+            ),
+            "resolved_target_samples": resolved_count,
+            "selected_sample_count": len(recovered),
+        }
+        if attempt.get("frontend_defines"):
+            attempt_log["frontend_defines"] = list(attempt["frontend_defines"])
+        attempts_log.append(attempt_log)
+        successful_attempts.append((attempt, recovered))
 
         if target_viable or not fallback_allowed:
             return attach_attempt_result(
@@ -403,13 +433,18 @@ def parse_view(
             attempts_log=attempts_log,
         )
 
-    assert last_recovery is not None and last_attempt is not None
-    return attach_attempt_result(
-        last_recovery,
-        view_id=view_id,
-        selected_frontend=last_attempt["language"],
-        attempts_log=attempts_log,
-    )
+    merged = merge_incomplete_attempts(successful_attempts)
+    output: list[dict[str, Any]] = []
+    for result, selected_frontend in merged:
+        output.extend(
+            attach_attempt_result(
+                [result],
+                view_id=view_id,
+                selected_frontend=selected_frontend,
+                attempts_log=attempts_log,
+            )
+        )
+    return output
 
 
 def write_artifact(

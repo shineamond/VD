@@ -18,9 +18,10 @@ except ModuleNotFoundError:  # direct script execution from pipeline/joern
     from pipeline.macro.artifact_io import iter_jsonl, sha256_file
 
 PREPARER_NAME = "parser_input_preparer"
-PREPARER_VERSION = 3
+PREPARER_VERSION = 4
 SCHEMA_VERSION = 1
-FRONTEND_POLICY = {"name": "evidence_ordered_target_viable_fallback", "version": 3}
+FRONTEND_POLICY = {"name": "evidence_ordered_target_viable_fallback", "version": 4}
+PARSER_DEFINE_POLICY = {"name": "parser_compatibility_defines", "version": 1}
 MATERIALIZER = {"name": "macro_view_sat_materializer", "version": 4}
 EMITTED_STATUS = "emitted_complete_branch_materialization"
 DEFERRED_STATUS = "deferred_unresolved_active_gates"
@@ -64,6 +65,42 @@ def strip_comments_and_literals(source: bytes) -> str:
         re.DOTALL,
     )
     return pattern.sub(" ", text)
+
+
+def load_parser_define_profile(path: Path) -> dict[str, Any]:
+    profile = json.loads(path.read_text())
+    if {"name": profile.get("name"), "version": profile.get("version")} != PARSER_DEFINE_POLICY:
+        raise ValueError("requires parser_compatibility_defines/v1")
+    if profile.get("selection") != "token_present_without_source_local_define_or_undef":
+        raise ValueError("unsupported parser compatibility define selection policy")
+    definitions = profile.get("definitions")
+    if not isinstance(definitions, list):
+        raise ValueError("parser compatibility define profile lacks definitions list")
+    seen: set[str] = set()
+    for entry in definitions:
+        token = entry.get("token") if isinstance(entry, dict) else None
+        define = entry.get("define") if isinstance(entry, dict) else None
+        if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", token):
+            raise ValueError(f"invalid parser compatibility token: {token!r}")
+        if token in seen or not isinstance(define, str) or not define:
+            raise ValueError(f"invalid parser compatibility definition for {token!r}")
+        seen.add(token)
+    return profile
+
+
+def parser_compatibility_defines(source: bytes, profile: dict[str, Any]) -> list[str]:
+    stripped = strip_comments_and_literals(source)
+    raw = source.decode("utf-8", errors="ignore")
+    selected: list[str] = []
+    for entry in profile["definitions"]:
+        token = entry["token"]
+        if not re.search(rf"\b{re.escape(token)}\b", stripped):
+            continue
+        lifecycle = rf"(?m)^[ \t]*#[ \t]*(?:define|undef)[ \t]+{re.escape(token)}\b"
+        if re.search(lifecycle, raw):
+            continue
+        selected.append(entry["define"])
+    return selected
 
 
 def cpp_syntax_evidence(source: bytes) -> list[str]:
@@ -120,6 +157,7 @@ def parse_attempts(
     view_id: str,
     language: str | None,
     resolution: str,
+    frontend_defines: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     if resolution == "hard" and language == "c":
         choices = [("c", ".c", "hard_frontend_language")]
@@ -141,15 +179,19 @@ def parse_attempts(
             f"resolution={resolution!r}"
         )
 
-    return [
-        {
+    defines = list(frontend_defines or [])
+    attempts = []
+    for index, (attempt_language, suffix, basis) in enumerate(choices):
+        attempt = {
             "attempt_index": index,
             "language": attempt_language,
             "scratch_filename": f"{view_id}{suffix}",
             "selection_basis": basis,
         }
-        for index, (attempt_language, suffix, basis) in enumerate(choices)
-    ]
+        if defines:
+            attempt["frontend_defines"] = defines
+        attempts.append(attempt)
+    return attempts
 
 
 def validate_materialized_summary(path: Path) -> dict[str, Any]:
@@ -167,7 +209,13 @@ def validate_materialized_summary(path: Path) -> dict[str, Any]:
     return summary
 
 
-def build_row(materialized_dir: Path, row: dict[str, Any], *, verify_bytes: bool) -> dict[str, Any]:
+def build_row(
+    materialized_dir: Path,
+    row: dict[str, Any],
+    *,
+    verify_bytes: bool,
+    parser_define_profile: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     view_id = row.get("view_id")
     if not isinstance(view_id, str):
         raise ValueError("materialized row missing string view_id")
@@ -205,6 +253,9 @@ def build_row(materialized_dir: Path, row: dict[str, Any], *, verify_bytes: bool
     frontend = row.get("frontend_builtin_profile", {})
     source_bytes = emitted_path.read_bytes()
     frontend_resolution = resolve_frontend(frontend, source_bytes)
+    frontend_defines = parser_compatibility_defines(
+        source_bytes, parser_define_profile or {"definitions": []}
+    )
     return {
         **base,
         "terminal_status": "parser_ready",
@@ -219,16 +270,27 @@ def build_row(materialized_dir: Path, row: dict[str, Any], *, verify_bytes: bool
             view_id,
             frontend_resolution["language"],
             frontend_resolution["resolution"],
+            frontend_defines,
         ),
     }
 
 
-def prepared_rows(materialized_dir: Path, *, verify_bytes: bool) -> Iterable[dict[str, Any]]:
+def prepared_rows(
+    materialized_dir: Path,
+    *,
+    verify_bytes: bool,
+    parser_define_profile: dict[str, Any] | None = None,
+) -> Iterable[dict[str, Any]]:
     manifest = materialized_dir / "materialized_views.jsonl"
     seen: set[str] = set()
     rows = []
     for source in iter_jsonl(manifest):
-        row = build_row(materialized_dir, source, verify_bytes=verify_bytes)
+        row = build_row(
+            materialized_dir,
+            source,
+            verify_bytes=verify_bytes,
+            parser_define_profile=parser_define_profile,
+        )
         if row["view_id"] in seen:
             raise ValueError(f"duplicate materialized view_id: {row['view_id']}")
         seen.add(row["view_id"])
@@ -280,17 +342,30 @@ def write_jsonl(path: Path, rows: list[dict[str, Any]]) -> str:
         os.fsync(handle.fileno())
     return digest.hexdigest()
 
-def build_artifact(materialized_dir: Path, output_dir: Path, *, verify_bytes: bool = True) -> None:
+def build_artifact(
+    materialized_dir: Path,
+    output_dir: Path,
+    parser_define_profile_path: Path,
+    *,
+    verify_bytes: bool = True,
+) -> None:
     summary_path = materialized_dir / "summary.json"
     manifest_path = materialized_dir / "materialized_views.jsonl"
     complete_path = materialized_dir / "_COMPLETE.json"
     materialized_summary = validate_materialized_summary(summary_path)
+    parser_define_profile = load_parser_define_profile(parser_define_profile_path)
     dataset = materialized_summary.get("dataset")
     if not isinstance(dataset, str) or not dataset:
         raise ValueError("materialized summary lacks non-empty dataset identity")
     if not manifest_path.is_file() or not complete_path.is_file():
         raise ValueError("materialized artifact is incomplete")
-    rows = list(prepared_rows(materialized_dir, verify_bytes=verify_bytes))
+    rows = list(
+        prepared_rows(
+            materialized_dir,
+            verify_bytes=verify_bytes,
+            parser_define_profile=parser_define_profile,
+        )
+    )
     counts = summarize(rows)
     expected = materialized_summary.get("counts", {})
     if counts["views"] != expected.get("views_considered"):
@@ -324,6 +399,12 @@ def build_artifact(materialized_dir: Path, output_dir: Path, *, verify_bytes: bo
                 "source_bytes_changed_between_attempts": False,
             },
             "parser_success_promoted_to_source_or_macro_truth": False,
+            "parser_compatibility_defines": {
+                "policy": PARSER_DEFINE_POLICY,
+                "selection": parser_define_profile["selection"],
+                "source_bytes_changed": False,
+                "promoted_to_source_or_macro_truth": False,
+            },
             "macro_deferred_views_are_explicit_coverage_exclusions": True,
         },
         "inputs": {
@@ -331,6 +412,7 @@ def build_artifact(materialized_dir: Path, output_dir: Path, *, verify_bytes: bo
             "materialized_views_sha256": sha256_file(manifest_path),
             "materialized_complete_sha256": sha256_file(complete_path),
             "materialized_emitted_tree_sha256": materialized_summary.get("artifacts", {}).get("emitted_tree_sha256"),
+            "parser_define_profile_sha256": sha256_file(parser_define_profile_path),
         },
         "counts": counts,
         "count_invariants": {
@@ -366,6 +448,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Prepare deterministic parser-input manifest from canonical materialization")
     parser.add_argument("--materialized-dir", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--parser-define-profile", type=Path, required=True)
     parser.add_argument("--check", action="store_true", help="rebuild in a temporary sibling and compare exact bytes")
     parser.add_argument("--verify-emitted-bytes", action="store_true", help="audit mode: re-hash every emitted source file before preparing the manifest")
     return parser.parse_args()
@@ -375,7 +458,12 @@ def main() -> None:
     args = parse_args()
     verify_bytes = args.verify_emitted_bytes
     if not args.check:
-        build_artifact(args.materialized_dir, args.output_dir, verify_bytes=verify_bytes)
+        build_artifact(
+            args.materialized_dir,
+            args.output_dir,
+            args.parser_define_profile,
+            verify_bytes=verify_bytes,
+        )
         return
     if not args.output_dir.is_dir():
         raise FileNotFoundError(f"parser-input artifact does not exist for --check: {args.output_dir}")
@@ -383,7 +471,12 @@ def main() -> None:
     if check_dir.exists():
         shutil.rmtree(check_dir)
     try:
-        build_artifact(args.materialized_dir, check_dir, verify_bytes=verify_bytes)
+        build_artifact(
+            args.materialized_dir,
+            check_dir,
+            args.parser_define_profile,
+            verify_bytes=verify_bytes,
+        )
         compare_artifacts(args.output_dir, check_dir)
     finally:
         if check_dir.exists():

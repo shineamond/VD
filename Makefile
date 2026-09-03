@@ -30,6 +30,7 @@ PRIMEVUL_PARSER_INPUTS ?= $(DATA_ROOT)/processed/primevul/parser_inputs
 PRIMEVUL_METHOD_EVIDENCE ?= $(DATA_ROOT)/processed/primevul/method_recovery_evidence
 PRIMEVUL_PARSE_METHOD_SHARD_SELECTION ?= $(DATA_ROOT)/processed/primevul/parse_method_shard_selection
 PRIMEVUL_PARSE_METHOD_SHARD_VIEWS := $(PRIMEVUL_PARSE_METHOD_SHARD_SELECTION)/view_ids.txt
+PARSER_COMPATIBILITY_DEFINES := manifests/joern/parser_compatibility_defines.json
 PRIMEVUL_PARSE_METHOD_SHARD ?= $(DATA_ROOT)/processed/primevul/parse_method_shard
 
 .PHONY: check unit smoke golden determinism probe statement-golden statement-determinism update-statement-golden \
@@ -276,10 +277,10 @@ check-primevul-residual-helper-audit-post-h4:
 
 
 primevul-parser-inputs:
-	python3 pipeline/joern/prepare_parser_inputs.py --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --output-dir "$(PRIMEVUL_PARSER_INPUTS)"
+	python3 pipeline/joern/prepare_parser_inputs.py --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --output-dir "$(PRIMEVUL_PARSER_INPUTS)" --parser-define-profile "$(PARSER_COMPATIBILITY_DEFINES)"
 
 check-primevul-parser-inputs:
-	python3 pipeline/joern/prepare_parser_inputs.py --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --output-dir "$(PRIMEVUL_PARSER_INPUTS)" --check
+	python3 pipeline/joern/prepare_parser_inputs.py --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --output-dir "$(PRIMEVUL_PARSER_INPUTS)" --parser-define-profile "$(PARSER_COMPATIBILITY_DEFINES)" --check
 	@echo "PrimeVul parser-input manifest determinism: PASS"
 
 primevul-method-evidence-audit:

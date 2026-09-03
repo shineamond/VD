@@ -47,6 +47,26 @@ class PrepareParserInputsTests(unittest.TestCase):
         attempts = MODULE.parse_attempts("v", "cpp", "heuristic")
         self.assertEqual([row["language"] for row in attempts], ["cpp", "c"])
 
+
+    def test_parser_compatibility_defines_are_selected_from_allowlist(self) -> None:
+        profile = {
+            "definitions": [
+                {"token": "IN", "define": "IN"},
+                {"token": "OUT", "define": "OUT"},
+                {"token": "__always_inline", "define": "__always_inline=inline"},
+            ]
+        }
+        source = b"void f(IN int *x, OUT int *y); static __always_inline int g(void);\n"
+        self.assertEqual(
+            MODULE.parser_compatibility_defines(source, profile),
+            ["IN", "OUT", "__always_inline=inline"],
+        )
+
+    def test_parser_compatibility_define_does_not_override_source_lifecycle(self) -> None:
+        profile = {"definitions": [{"token": "IN", "define": "IN"}]}
+        source = b"#define IN const\nvoid f(IN int *x);\n"
+        self.assertEqual(MODULE.parser_compatibility_defines(source, profile), [])
+
     def test_deferred_view_is_explicit_coverage_exclusion(self) -> None:
         row = {
             "view_id": "v3",
