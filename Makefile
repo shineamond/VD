@@ -26,6 +26,11 @@ PRIMEVUL_RESIDUAL_HELPER_AUDIT ?= $(DATA_ROOT)/processed/primevul/residual_helpe
 PRIMEVUL_MACRO_MATERIALIZED_H4_A1 ?= $(DATA_ROOT)/processed/primevul/macro_view_materialized_sat_default_off_source_helpers_v2
 PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4 ?= $(DATA_ROOT)/processed/primevul/residual_helper_audit_post_h4_v2
 PRIMEVUL_FRONTEND_BUILTIN_PROFILE := manifests/macro/frontend_builtin_profile_v1.json
+PRIMEVUL_PARSER_INPUTS ?= $(DATA_ROOT)/processed/primevul/parser_inputs
+PRIMEVUL_METHOD_EVIDENCE ?= $(DATA_ROOT)/processed/primevul/method_recovery_evidence
+PRIMEVUL_PARSE_METHOD_SHARD_SELECTION ?= $(DATA_ROOT)/processed/primevul/parse_method_shard_selection
+PRIMEVUL_PARSE_METHOD_SHARD_VIEWS := $(PRIMEVUL_PARSE_METHOD_SHARD_SELECTION)/view_ids.txt
+PRIMEVUL_PARSE_METHOD_SHARD ?= $(DATA_ROOT)/processed/primevul/parse_method_shard
 
 .PHONY: check unit smoke golden determinism probe statement-golden statement-determinism update-statement-golden \
 	primevul-release check-primevul-release primevul-v01-release check-primevul-v01-release \
@@ -41,6 +46,10 @@ PRIMEVUL_FRONTEND_BUILTIN_PROFILE := manifests/macro/frontend_builtin_profile_v1
 	primevul-residual-helper-audit check-primevul-residual-helper-audit \
 	primevul-residual-helper-audit-post-h4 check-primevul-residual-helper-audit-post-h4 \
 	primevul-macro-view-h4-default-off-materialize check-primevul-macro-view-h4-default-off-materialize \
+	primevul-parser-inputs check-primevul-parser-inputs \
+	primevul-method-evidence-audit check-primevul-method-evidence-audit \
+	primevul-parse-method-shard-views check-primevul-parse-method-shard-views \
+	primevul-parse-method-shard check-primevul-parse-method-shard \
 	primevul-ingest check-primevul-ingest primevul-macro \
 	check-primevul-macro all clean
 
@@ -48,7 +57,7 @@ check:
 	tests/joern/scripts/check_environment.sh
 
 unit:
-	python3 -m unittest tests/joern/scripts/test_python_tools.py
+	python3 -m unittest discover -s tests/joern/scripts -p 'test_*.py'
 	python3 -m unittest discover -s tests/adapter -p 'test_*.py'
 	python3 -m unittest discover -s tests/source -p 'test_*.py'
 	python3 -m unittest discover -s tests/macro -p 'test_*.py'
@@ -72,6 +81,7 @@ statement-determinism:
 
 update-statement-golden:
 	STATEMENT_UPDATE_GOLDEN=1 tests/statement_extractor/scripts/run_probe.sh
+
 
 primevul-release:
 	python3 scripts/build_release_manifest.py --descriptor "$(PRIMEVUL_ORIGINAL_RELEASE_DESCRIPTOR)" --raw-dir "$(PRIMEVUL_ORIGINAL_RAW)" --output "$(PRIMEVUL_ORIGINAL_RELEASE_MANIFEST)"
@@ -111,6 +121,7 @@ check-primevul-source-context:
 	cmp "$(PRIMEVUL_SOURCE_CONTEXT)/source_context_manifest.json" "$(PRIMEVUL_SOURCE_CONTEXT).check/source_context_manifest.json"
 	@echo "PrimeVul source context determinism: PASS"
 	rm -rf "$(PRIMEVUL_SOURCE_CONTEXT).check"
+
 
 primevul-macro-extract:
 	python3 pipeline/macro/extract_macro.py --source-units "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_source_units.jsonl" --source-context-manifest "$(PRIMEVUL_SOURCE_CONTEXT)/source_context_manifest.json" --canonical-dir "$(PRIMEVUL_CANONICALIZED)/canonical" --file-root "$(PRIMEVUL_FILE_CONTENTS_ROOT)" --output-dir "$(PRIMEVUL_MACRO_EXTRACT)"
@@ -208,7 +219,6 @@ check-primevul-macro-view-sat-materialize:
 	@echo "PrimeVul SAT macro view materialization determinism: PASS"
 	rm -rf "$(PRIMEVUL_MACRO_MATERIALIZED_SAT).check"
 
-
 primevul-macro-view-default-off-materialize:
 	python3 pipeline/macro/materialize_macro_view_sat.py --source-units "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_source_units.jsonl" --source-context-manifest "$(PRIMEVUL_SOURCE_CONTEXT)/source_context_manifest.json" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --canonical-dir "$(PRIMEVUL_CANONICALIZED)/canonical" --file-root "$(PRIMEVUL_FILE_CONTENTS_ROOT)" --macro-index "$(PRIMEVUL_MACRO_EXTRACT)/macro_index.jsonl" --macro-extract-manifest "$(PRIMEVUL_MACRO_EXTRACT)/macro_extract_manifest.json" --sat-views "$(PRIMEVUL_MACRO_VIEW_SAT)/sat_macro_views.jsonl" --sat-assignments "$(PRIMEVUL_MACRO_VIEW_SAT)/sat_sample_view_assignments.jsonl" --sat-summary "$(PRIMEVUL_MACRO_VIEW_SAT)/summary.json" --presence-conditions "$(PRIMEVUL_MACRO_TARGET_PRESENCE)/sample_presence_conditions.jsonl" --presence-summary "$(PRIMEVUL_MACRO_TARGET_PRESENCE)/summary.json" --frontend-builtin-profile "$(PRIMEVUL_FRONTEND_BUILTIN_PROFILE)" --external-default-undefined --output-dir "$(PRIMEVUL_MACRO_MATERIALIZED_DEFAULT_OFF)"
 
@@ -247,7 +257,6 @@ check-primevul-macro-view-h4-default-off-materialize:
 	@echo "PrimeVul full-corpus H4 + canonical external-default-off materialization determinism: PASS"
 	rm -rf "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1).check"
 
-
 primevul-residual-helper-audit-post-h4:
 	rm -rf "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4)"
 	python3 pipeline/macro/audit_residual_helpers.py --a1-views "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)/materialized_views.jsonl" --a1-summary "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)/summary.json" --hard-views "$(PRIMEVUL_MACRO_MATERIALIZED_SAT)/materialized_views.jsonl" --hard-summary "$(PRIMEVUL_MACRO_MATERIALIZED_SAT)/summary.json" --macro-index "$(PRIMEVUL_MACRO_EXTRACT)/macro_index.jsonl" --source-units "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_source_units.jsonl" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --canonical-dir "$(PRIMEVUL_CANONICALIZED)/canonical" --file-root "$(PRIMEVUL_FILE_CONTENTS_ROOT)" --frontend-builtin-profile "$(PRIMEVUL_FRONTEND_BUILTIN_PROFILE)" --output-dir "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4)"
@@ -264,6 +273,46 @@ check-primevul-residual-helper-audit-post-h4:
 	cmp "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4)/_COMPLETE.json" "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4).check/_COMPLETE.json"
 	@echo "PrimeVul post-H4 residual helper audit determinism: PASS"
 	rm -rf "$(PRIMEVUL_RESIDUAL_HELPER_AUDIT_POST_H4).check"
+
+
+primevul-parser-inputs:
+	python3 pipeline/joern/prepare_parser_inputs.py --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --output-dir "$(PRIMEVUL_PARSER_INPUTS)"
+
+check-primevul-parser-inputs:
+	python3 pipeline/joern/prepare_parser_inputs.py --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --output-dir "$(PRIMEVUL_PARSER_INPUTS)" --check
+	@echo "PrimeVul parser-input manifest determinism: PASS"
+
+primevul-method-evidence-audit:
+	python3 pipeline/joern/audit_method_evidence.py --parser-inputs "$(PRIMEVUL_PARSER_INPUTS)" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --output-dir "$(PRIMEVUL_METHOD_EVIDENCE)"
+
+check-primevul-method-evidence-audit:
+	rm -rf "$(PRIMEVUL_METHOD_EVIDENCE).check"
+	python3 pipeline/joern/audit_method_evidence.py --parser-inputs "$(PRIMEVUL_PARSER_INPUTS)" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --output-dir "$(PRIMEVUL_METHOD_EVIDENCE).check"
+	cmp "$(PRIMEVUL_METHOD_EVIDENCE)/sample_method_evidence.jsonl" "$(PRIMEVUL_METHOD_EVIDENCE).check/sample_method_evidence.jsonl"
+	cmp "$(PRIMEVUL_METHOD_EVIDENCE)/summary.json" "$(PRIMEVUL_METHOD_EVIDENCE).check/summary.json"
+	cmp "$(PRIMEVUL_METHOD_EVIDENCE)/_COMPLETE.json" "$(PRIMEVUL_METHOD_EVIDENCE).check/_COMPLETE.json"
+	rm -rf "$(PRIMEVUL_METHOD_EVIDENCE).check"
+	@echo "PrimeVul METHOD evidence audit determinism: PASS"
+
+primevul-parse-method-shard-views:
+	python3 pipeline/joern/select_parse_method_shard.py --parser-inputs "$(PRIMEVUL_PARSER_INPUTS)" --output-dir "$(PRIMEVUL_PARSE_METHOD_SHARD_SELECTION)"
+
+check-primevul-parse-method-shard-views:
+	python3 pipeline/joern/select_parse_method_shard.py --parser-inputs "$(PRIMEVUL_PARSER_INPUTS)" --output-dir "$(PRIMEVUL_PARSE_METHOD_SHARD_SELECTION)" --check
+	@echo "PrimeVul parse/METHOD shard selection determinism: PASS"
+
+primevul-parse-method-shard:
+	bash -c 'set -euo pipefail; source config/toolchain.env; python3 pipeline/joern/run_parse_method.py --parser-inputs "$(PRIMEVUL_PARSER_INPUTS)" --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --joern-home "$$JOERN_HOME" --inventory-script pipeline/joern/inventory_methods.sc --output-dir "$(PRIMEVUL_PARSE_METHOD_SHARD)" --scratch-root artifacts/primevul_parse_method_shard_work --view-id-file "$(PRIMEVUL_PARSE_METHOD_SHARD_VIEWS)" --parse-jvm-arg=$$JOERN_PARSE_JVM_ARGS --script-jvm-arg=$$JOERN_SCRIPT_JVM_ARGS'
+
+check-primevul-parse-method-shard:
+	rm -rf "$(PRIMEVUL_PARSE_METHOD_SHARD).check"
+	bash -c 'set -euo pipefail; source config/toolchain.env; python3 pipeline/joern/run_parse_method.py --parser-inputs "$(PRIMEVUL_PARSER_INPUTS)" --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --joern-home "$$JOERN_HOME" --inventory-script pipeline/joern/inventory_methods.sc --output-dir "$(PRIMEVUL_PARSE_METHOD_SHARD).check" --scratch-root artifacts/primevul_parse_method_shard_check_work --view-id-file "$(PRIMEVUL_PARSE_METHOD_SHARD_VIEWS)" --parse-jvm-arg=$$JOERN_PARSE_JVM_ARGS --script-jvm-arg=$$JOERN_SCRIPT_JVM_ARGS'
+	cmp "$(PRIMEVUL_PARSE_METHOD_SHARD)/sample_parse_method_results.jsonl" "$(PRIMEVUL_PARSE_METHOD_SHARD).check/sample_parse_method_results.jsonl"
+	cmp "$(PRIMEVUL_PARSE_METHOD_SHARD)/summary.json" "$(PRIMEVUL_PARSE_METHOD_SHARD).check/summary.json"
+	cmp "$(PRIMEVUL_PARSE_METHOD_SHARD)/_COMPLETE.json" "$(PRIMEVUL_PARSE_METHOD_SHARD).check/_COMPLETE.json"
+	rm -rf "$(PRIMEVUL_PARSE_METHOD_SHARD).check"
+	@echo "PrimeVul parse/METHOD representative shard determinism: PASS"
+
 
 # Workflow targets intentionally call standalone stages in order.
 # Individual stage targets above never rebuild their upstream inputs.
