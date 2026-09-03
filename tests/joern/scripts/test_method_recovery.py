@@ -13,8 +13,8 @@ sys.modules[spec.name] = m
 spec.loader.exec_module(m)
 
 
-def method(name: str, start: int, end: int, filename: str = "v.c", external: bool = False) -> dict:
-    return {"name": name, "full_name": name, "line_start": start, "line_end": end, "filename": filename, "is_external": external}
+def method(name: str, start: int, end: int, filename: str = "v.c", external: bool = False, node_count: int = 7) -> dict:
+    return {"name": name, "full_name": name, "line_start": start, "line_end": end, "filename": filename, "is_external": external, "node_count": node_count}
 
 
 class MethodRecoveryTests(unittest.TestCase):
@@ -23,6 +23,8 @@ class MethodRecoveryTests(unittest.TestCase):
         result = m.recover_method(evidence, [method("outer", 1, 100), method("target", 18, 32)], "v.c")
         self.assertEqual(result["terminal_status"], "target_method_resolved")
         self.assertEqual(result["method"]["name"], "target")
+        self.assertEqual(result["method"]["node_count"], 7)
+
     def test_full_file_equal_tightest_is_ambiguous(self) -> None:
         evidence = m.TargetEvidence("s", "full_file", 20, 30, "verified_full_file_snippet_span")
         result = m.recover_method(evidence, [method("a", 18, 32), method("b", 18, 32)], "v.c")

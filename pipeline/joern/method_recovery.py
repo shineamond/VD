@@ -59,6 +59,7 @@ def _resolved(sample_id: str, evidence: TargetEvidence, method: dict[str, Any], 
             "name": method.get("name"), "full_name": method.get("full_name"),
             "line_start": method["line_start"], "line_end": method["line_end"],
             "filename": method.get("filename"),
+            "node_count": method.get("node_count"),
         },
     }
 

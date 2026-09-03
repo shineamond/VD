@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 MODULE_PATH = Path(__file__).resolve().parents[3] / "pipeline/joern/run_parse_method.py"
 spec = importlib.util.spec_from_file_location("run_parse_method", MODULE_PATH)
@@ -46,6 +48,83 @@ class RunParseMethodTests(unittest.TestCase):
         merged = m.merge_incomplete_attempts(attempts)
         self.assertEqual(merged[0][0]["terminal_status"], "target_method_missing")
         self.assertEqual(merged[0][1], "cpp")
+
+    def test_grouped_scheduler_parses_same_configuration_once(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            materialized = root / "materialized"
+            materialized.mkdir()
+            run_dir = root / "run"
+            run_dir.mkdir()
+            rows = []
+            contexts = {}
+            methods = []
+            for index in (1, 2):
+                view_id = f"v{index}"
+                sample_id = f"s{index}"
+                source = materialized / f"{view_id}.source"
+                source.write_text(f"int f{index}(void) {{ return {index}; }}\n")
+                sha = m.sha256_file(source)
+                rows.append({
+                    "view_id": view_id,
+                    "terminal_status": "parser_ready",
+                    "emitted_source": {"path": source.name, "sha256": sha},
+                    "selected_sample_ids": [sample_id],
+                    "frontend_resolution": {"resolution": "hard"},
+                    "parse_attempts": [{
+                        "attempt_index": 0,
+                        "language": "c",
+                        "scratch_filename": f"{view_id}.c",
+                    }],
+                })
+                contexts[sample_id] = {
+                    "id": sample_id,
+                    "source_mode": "full_file",
+                    "snippet_match_start_line": 1,
+                    "snippet_match_end_line": 1,
+                }
+                methods.append({
+                    "filename": f"{view_id}.c",
+                    "name": f"f{index}",
+                    "full_name": f"f{index}",
+                    "line_start": 1,
+                    "line_end": 1,
+                    "node_count": 5,
+                    "is_external": False,
+                })
+            with mock.patch.object(m, "run_parse_attempt", return_value=True) as parse_mock, \
+                 mock.patch.object(m, "load_method_inventory", return_value=methods):
+                results, execution, chunks = m.grouped_parse_views(
+                    rows,
+                    contexts,
+                    materialized,
+                    root / "joern",
+                    root / "inventory.sc",
+                    run_dir,
+                    [],
+                    [],
+                    64,
+                )
+            self.assertEqual(parse_mock.call_count, 1)
+            self.assertEqual(execution["parse_chunks"], 1)
+            self.assertEqual(len(chunks), 1)
+            self.assertEqual(chunks[0]["view_ids"], ["v1", "v2"])
+            self.assertTrue(all(row["terminal_status"] == "target_method_resolved" for row in results))
+            self.assertTrue(all(row["method"]["node_count"] == 5 for row in results))
+
+    def test_scratch_run_directory_preserves_prior_runs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prior = root / "prior_run"
+            prior.mkdir()
+            marker = prior / "marker.txt"
+            marker.write_text("keep")
+            first = m.create_scratch_run_dir(root)
+            second = m.create_scratch_run_dir(root)
+            self.assertNotEqual(first, second)
+            self.assertEqual(marker.read_text(), "keep")
+            self.assertTrue(first.is_dir())
+            self.assertTrue(second.is_dir())
 
 
 if __name__ == "__main__":

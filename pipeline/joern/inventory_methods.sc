@@ -36,6 +36,7 @@ def atomicWrite(path: java.nio.file.Path, text: String): Unit = {
         s"\"full_name\":${js(m.fullName)},",
         s"\"line_start\":${ji(m.lineNumber)},",
         s"\"line_end\":${ji(m.lineNumberEnd)},",
+        s"\"node_count\":${m.ast.size},",
         s"\"is_external\":${m.isExternal}",
         "}"
       ).mkString

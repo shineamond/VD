@@ -31,6 +31,7 @@ PRIMEVUL_METHOD_EVIDENCE ?= $(DATA_ROOT)/processed/primevul/method_recovery_evid
 PRIMEVUL_PARSE_METHOD_SHARD_SELECTION ?= $(DATA_ROOT)/processed/primevul/parse_method_shard_selection
 PRIMEVUL_PARSE_METHOD_SHARD_VIEWS := $(PRIMEVUL_PARSE_METHOD_SHARD_SELECTION)/view_ids.txt
 PARSER_COMPATIBILITY_DEFINES := manifests/joern/parser_compatibility_defines.json
+JOERN_PARSE_CHUNK_SIZE ?= 64
 PRIMEVUL_PARSE_METHOD_SHARD ?= $(DATA_ROOT)/processed/primevul/parse_method_shard
 
 .PHONY: check unit smoke golden determinism probe statement-golden statement-determinism update-statement-golden \
@@ -303,11 +304,11 @@ check-primevul-parse-method-shard-views:
 	@echo "PrimeVul parse/METHOD shard selection determinism: PASS"
 
 primevul-parse-method-shard:
-	bash -c 'set -euo pipefail; source config/toolchain.env; python3 pipeline/joern/run_parse_method.py --parser-inputs "$(PRIMEVUL_PARSER_INPUTS)" --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --joern-home "$$JOERN_HOME" --inventory-script pipeline/joern/inventory_methods.sc --output-dir "$(PRIMEVUL_PARSE_METHOD_SHARD)" --scratch-root artifacts/primevul_parse_method_shard_work --view-id-file "$(PRIMEVUL_PARSE_METHOD_SHARD_VIEWS)" --parse-jvm-arg=$$JOERN_PARSE_JVM_ARGS --script-jvm-arg=$$JOERN_SCRIPT_JVM_ARGS'
+	bash -c 'set -euo pipefail; source config/toolchain.env; python3 pipeline/joern/run_parse_method.py --parser-inputs "$(PRIMEVUL_PARSER_INPUTS)" --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --joern-home "$$JOERN_HOME" --inventory-script pipeline/joern/inventory_methods.sc --output-dir "$(PRIMEVUL_PARSE_METHOD_SHARD)" --scratch-root artifacts/primevul_parse_method_shard_work --chunk-size "$(JOERN_PARSE_CHUNK_SIZE)" --view-id-file "$(PRIMEVUL_PARSE_METHOD_SHARD_VIEWS)" --parse-jvm-arg=$$JOERN_PARSE_JVM_ARGS --script-jvm-arg=$$JOERN_SCRIPT_JVM_ARGS'
 
 check-primevul-parse-method-shard:
 	rm -rf "$(PRIMEVUL_PARSE_METHOD_SHARD).check"
-	bash -c 'set -euo pipefail; source config/toolchain.env; python3 pipeline/joern/run_parse_method.py --parser-inputs "$(PRIMEVUL_PARSER_INPUTS)" --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --joern-home "$$JOERN_HOME" --inventory-script pipeline/joern/inventory_methods.sc --output-dir "$(PRIMEVUL_PARSE_METHOD_SHARD).check" --scratch-root artifacts/primevul_parse_method_shard_check_work --view-id-file "$(PRIMEVUL_PARSE_METHOD_SHARD_VIEWS)" --parse-jvm-arg=$$JOERN_PARSE_JVM_ARGS --script-jvm-arg=$$JOERN_SCRIPT_JVM_ARGS'
+	bash -c 'set -euo pipefail; source config/toolchain.env; python3 pipeline/joern/run_parse_method.py --parser-inputs "$(PRIMEVUL_PARSER_INPUTS)" --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --joern-home "$$JOERN_HOME" --inventory-script pipeline/joern/inventory_methods.sc --output-dir "$(PRIMEVUL_PARSE_METHOD_SHARD).check" --scratch-root artifacts/primevul_parse_method_shard_check_work --chunk-size "$(JOERN_PARSE_CHUNK_SIZE)" --view-id-file "$(PRIMEVUL_PARSE_METHOD_SHARD_VIEWS)" --parse-jvm-arg=$$JOERN_PARSE_JVM_ARGS --script-jvm-arg=$$JOERN_SCRIPT_JVM_ARGS'
 	cmp "$(PRIMEVUL_PARSE_METHOD_SHARD)/sample_parse_method_results.jsonl" "$(PRIMEVUL_PARSE_METHOD_SHARD).check/sample_parse_method_results.jsonl"
 	cmp "$(PRIMEVUL_PARSE_METHOD_SHARD)/summary.json" "$(PRIMEVUL_PARSE_METHOD_SHARD).check/summary.json"
 	cmp "$(PRIMEVUL_PARSE_METHOD_SHARD)/_COMPLETE.json" "$(PRIMEVUL_PARSE_METHOD_SHARD).check/_COMPLETE.json"
