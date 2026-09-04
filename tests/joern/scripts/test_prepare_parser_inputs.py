@@ -67,6 +67,13 @@ class PrepareParserInputsTests(unittest.TestCase):
         source = b"#define IN const\nvoid f(IN int *x);\n"
         self.assertEqual(MODULE.parser_compatibility_defines(source, profile), [])
 
+    def test_parser_compatibility_lifecycle_is_recorded_as_blocked(self) -> None:
+        profile = {"definitions": [{"token": "IN", "define": "IN"}]}
+        source = b"#undef IN\n#define IN const\nvoid f(IN int *x);\n"
+        required, blocked = MODULE.parser_compatibility_define_constraints(source, profile)
+        self.assertEqual(required, [])
+        self.assertEqual(blocked, ["IN"])
+
     def test_deferred_view_is_explicit_coverage_exclusion(self) -> None:
         row = {
             "view_id": "v3",

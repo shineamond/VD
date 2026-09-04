@@ -1,19 +1,19 @@
 {
-  "name": "parser_compatibility_defines",
-  "version": 1,
-  "selection": "token_present_without_source_local_define_or_undef",
   "definitions": [
     {
-      "token": "IN",
-      "define": "IN"
+      "define": "IN",
+      "token": "IN"
     },
     {
-      "token": "OUT",
-      "define": "OUT"
+      "define": "OUT",
+      "token": "OUT"
     },
     {
-      "token": "__always_inline",
-      "define": "__always_inline=inline"
+      "define": "__always_inline=inline",
+      "token": "__always_inline"
     }
-  ]
+  ],
+  "name": "parser_compatibility_defines",
+  "selection": "required_when_token_present_without_source_local_lifecycle;blocked_when_source_local_lifecycle",
+  "version": 2
 }

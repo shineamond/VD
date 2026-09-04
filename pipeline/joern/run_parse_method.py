@@ -30,9 +30,9 @@ except ModuleNotFoundError:
     from pipeline.macro.artifact_io import iter_jsonl, sha256_file
 
 
-RUNNER = {"name": "joern_parse_method_runner", "version": 3}
+RUNNER = {"name": "joern_parse_method_runner", "version": 4}
 SCHEMA_VERSION = 2
-EXECUTION_POLICY = {"name": "grouped_attempt_wave_chunking", "version": 1}
+EXECUTION_POLICY = {"name": "compatible_define_union_chunking", "version": 2}
 
 
 
@@ -188,13 +188,50 @@ def chunked(values: list[dict[str, Any]], size: int) -> list[list[dict[str, Any]
     return [values[index:index + size] for index in range(0, len(values), size)]
 
 
-def task_group_key(task: dict[str, Any]) -> tuple[int, str, tuple[str, ...]]:
+def task_wave_key(task: dict[str, Any]) -> tuple[int, str]:
     attempt = task["attempt"]
-    return (
-        int(attempt["attempt_index"]),
-        str(attempt["language"]),
-        tuple(attempt.get("frontend_defines", [])),
-    )
+    return int(attempt["attempt_index"]), str(attempt["language"])
+
+
+def compatible_define_chunks(
+    tasks: list[dict[str, Any]], size: int
+) -> list[dict[str, Any]]:
+    if size < 1:
+        raise ValueError("chunk size must be >= 1")
+    bins: list[dict[str, Any]] = []
+    for task in sorted(tasks, key=lambda item: item["row"]["view_id"]):
+        attempt = task["attempt"]
+        required = set(attempt.get("frontend_defines", []))
+        blocked = set(attempt.get("blocked_frontend_defines", []))
+        if required & blocked:
+            raise ValueError(
+                f"view {task['row']['view_id']} both requires and blocks parser defines: "
+                f"{sorted(required & blocked)}"
+            )
+        target = None
+        for candidate in bins:
+            if len(candidate["tasks"]) >= size:
+                continue
+            if required & candidate["blocked"]:
+                continue
+            if blocked & candidate["required"]:
+                continue
+            target = candidate
+            break
+        if target is None:
+            target = {"tasks": [], "required": set(), "blocked": set()}
+            bins.append(target)
+        target["tasks"].append(task)
+        target["required"].update(required)
+        target["blocked"].update(blocked)
+    return [
+        {
+            "tasks": entry["tasks"],
+            "frontend_defines": sorted(entry["required"]),
+            "blocked_frontend_defines": sorted(entry["blocked"]),
+        }
+        for entry in bins
+    ]
 
 
 def materialize_chunk_sources(
@@ -424,15 +461,18 @@ def grouped_parse_views(
         if not tasks:
             break
 
-        groups: dict[tuple[int, str, tuple[str, ...]], list[dict[str, Any]]] = {}
+        groups: dict[tuple[int, str], list[dict[str, Any]]] = {}
         for task in tasks:
-            groups.setdefault(task_group_key(task), []).append(task)
+            groups.setdefault(task_wave_key(task), []).append(task)
 
         for group_key in sorted(groups):
-            attempt_index, language, defines_tuple = group_key
-            group_tasks = sorted(groups[group_key], key=lambda task: task["row"]["view_id"])
-            define_hash = hashlib.sha256("\0".join(defines_tuple).encode()).hexdigest()[:10]
-            for chunk_index, chunk_tasks in enumerate(chunked(group_tasks, chunk_size)):
+            attempt_index, language = group_key
+            packed_chunks = compatible_define_chunks(groups[group_key], chunk_size)
+            for chunk_index, packed in enumerate(packed_chunks):
+                chunk_tasks = packed["tasks"]
+                defines_tuple = tuple(packed["frontend_defines"])
+                blocked_tuple = tuple(packed["blocked_frontend_defines"])
+                define_hash = hashlib.sha256("\0".join(defines_tuple).encode()).hexdigest()[:10]
                 chunk_id = f"wave_{attempt_index:02d}_{language}_{define_hash}_{chunk_index:05d}"
                 work_dir = run_dir / "chunks" / chunk_id
                 source_dir = work_dir / "src"
@@ -456,6 +496,7 @@ def grouped_parse_views(
                     "attempt_index": attempt_index,
                     "language": language,
                     "frontend_defines": list(defines_tuple),
+                    "blocked_frontend_defines": list(blocked_tuple),
                     "view_ids": [task["row"]["view_id"] for task in chunk_tasks],
                     "parse_ok": parse_ok,
                 }
@@ -470,8 +511,9 @@ def grouped_parse_views(
                             "language": language,
                             "status": "parse_failed",
                         }
-                        if defines_tuple:
-                            log["frontend_defines"] = list(defines_tuple)
+                        required_defines = list(attempt.get("frontend_defines", []))
+                        if required_defines:
+                            log["frontend_defines"] = required_defines
                         state["attempts_log"].append(log)
                         state["next_attempt"] += 1
                     continue
@@ -515,8 +557,9 @@ def grouped_parse_views(
                         "resolved_target_samples": resolved_count,
                         "selected_sample_count": len(recovered),
                     }
-                    if defines_tuple:
-                        log["frontend_defines"] = list(defines_tuple)
+                    required_defines = list(attempt.get("frontend_defines", []))
+                    if required_defines:
+                        log["frontend_defines"] = required_defines
                     state["attempts_log"].append(log)
                     state["successful_attempts"].append((attempt, recovered))
                     state["next_attempt"] += 1

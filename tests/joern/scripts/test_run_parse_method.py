@@ -112,6 +112,27 @@ class RunParseMethodTests(unittest.TestCase):
             self.assertTrue(all(row["terminal_status"] == "target_method_resolved" for row in results))
             self.assertTrue(all(row["method"]["node_count"] == 5 for row in results))
 
+
+    def test_compatible_define_chunks_merge_required_with_inert_view(self) -> None:
+        tasks = [
+            {"row": {"view_id": "v1"}, "attempt": {"attempt_index": 0, "language": "c", "frontend_defines": ["IN"]}},
+            {"row": {"view_id": "v2"}, "attempt": {"attempt_index": 0, "language": "c"}},
+        ]
+        chunks = m.compatible_define_chunks(tasks, 64)
+        self.assertEqual(len(chunks), 1)
+        self.assertEqual(chunks[0]["frontend_defines"], ["IN"])
+        self.assertEqual([t["row"]["view_id"] for t in chunks[0]["tasks"]], ["v1", "v2"])
+
+    def test_compatible_define_chunks_split_blocked_conflict(self) -> None:
+        tasks = [
+            {"row": {"view_id": "v1"}, "attempt": {"attempt_index": 0, "language": "c", "frontend_defines": ["IN"]}},
+            {"row": {"view_id": "v2"}, "attempt": {"attempt_index": 0, "language": "c", "blocked_frontend_defines": ["IN"]}},
+        ]
+        chunks = m.compatible_define_chunks(tasks, 64)
+        self.assertEqual(len(chunks), 2)
+        self.assertEqual(chunks[0]["frontend_defines"], ["IN"])
+        self.assertEqual(chunks[1]["blocked_frontend_defines"], ["IN"])
+
     def test_scratch_run_directory_preserves_prior_runs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

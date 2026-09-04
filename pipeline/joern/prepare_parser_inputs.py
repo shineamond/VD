@@ -18,10 +18,10 @@ except ModuleNotFoundError:  # direct script execution from pipeline/joern
     from pipeline.macro.artifact_io import iter_jsonl, sha256_file
 
 PREPARER_NAME = "parser_input_preparer"
-PREPARER_VERSION = 4
-SCHEMA_VERSION = 1
-FRONTEND_POLICY = {"name": "evidence_ordered_target_viable_fallback", "version": 4}
-PARSER_DEFINE_POLICY = {"name": "parser_compatibility_defines", "version": 1}
+PREPARER_VERSION = 5
+SCHEMA_VERSION = 2
+FRONTEND_POLICY = {"name": "evidence_ordered_target_viable_fallback", "version": 5}
+PARSER_DEFINE_POLICY = {"name": "parser_compatibility_defines", "version": 2}
 MATERIALIZER = {"name": "macro_view_sat_materializer", "version": 4}
 EMITTED_STATUS = "emitted_complete_branch_materialization"
 DEFERRED_STATUS = "deferred_unresolved_active_gates"
@@ -70,8 +70,8 @@ def strip_comments_and_literals(source: bytes) -> str:
 def load_parser_define_profile(path: Path) -> dict[str, Any]:
     profile = json.loads(path.read_text())
     if {"name": profile.get("name"), "version": profile.get("version")} != PARSER_DEFINE_POLICY:
-        raise ValueError("requires parser_compatibility_defines/v1")
-    if profile.get("selection") != "token_present_without_source_local_define_or_undef":
+        raise ValueError("requires parser_compatibility_defines/v2")
+    if profile.get("selection") != "required_when_token_present_without_source_local_lifecycle;blocked_when_source_local_lifecycle":
         raise ValueError("unsupported parser compatibility define selection policy")
     definitions = profile.get("definitions")
     if not isinstance(definitions, list):
@@ -88,19 +88,28 @@ def load_parser_define_profile(path: Path) -> dict[str, Any]:
     return profile
 
 
-def parser_compatibility_defines(source: bytes, profile: dict[str, Any]) -> list[str]:
+def parser_compatibility_define_constraints(
+    source: bytes, profile: dict[str, Any]
+) -> tuple[list[str], list[str]]:
     stripped = strip_comments_and_literals(source)
     raw = source.decode("utf-8", errors="ignore")
-    selected: list[str] = []
+    required: list[str] = []
+    blocked: list[str] = []
     for entry in profile["definitions"]:
         token = entry["token"]
-        if not re.search(rf"\b{re.escape(token)}\b", stripped):
-            continue
+        define = entry["define"]
         lifecycle = rf"(?m)^[ \t]*#[ \t]*(?:define|undef)[ \t]+{re.escape(token)}\b"
         if re.search(lifecycle, raw):
+            blocked.append(define)
             continue
-        selected.append(entry["define"])
-    return selected
+        if re.search(rf"\b{re.escape(token)}\b", stripped):
+            required.append(define)
+    return required, blocked
+
+
+# def parser_compatibility_defines(source: bytes, profile: dict[str, Any]) -> list[str]:
+#     required, _ = parser_compatibility_define_constraints(source, profile)
+#     return required
 
 
 def cpp_syntax_evidence(source: bytes) -> list[str]:
@@ -158,6 +167,7 @@ def parse_attempts(
     language: str | None,
     resolution: str,
     frontend_defines: list[str] | None = None,
+    blocked_frontend_defines: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     if resolution == "hard" and language == "c":
         choices = [("c", ".c", "hard_frontend_language")]
@@ -180,6 +190,7 @@ def parse_attempts(
         )
 
     defines = list(frontend_defines or [])
+    blocked = list(blocked_frontend_defines or [])
     attempts = []
     for index, (attempt_language, suffix, basis) in enumerate(choices):
         attempt = {
@@ -190,6 +201,8 @@ def parse_attempts(
         }
         if defines:
             attempt["frontend_defines"] = defines
+        if blocked:
+            attempt["blocked_frontend_defines"] = blocked
         attempts.append(attempt)
     return attempts
 
@@ -253,7 +266,7 @@ def build_row(
     frontend = row.get("frontend_builtin_profile", {})
     source_bytes = emitted_path.read_bytes()
     frontend_resolution = resolve_frontend(frontend, source_bytes)
-    frontend_defines = parser_compatibility_defines(
+    frontend_defines, blocked_frontend_defines = parser_compatibility_define_constraints(
         source_bytes, parser_define_profile or {"definitions": []}
     )
     return {
@@ -271,6 +284,7 @@ def build_row(
             frontend_resolution["language"],
             frontend_resolution["resolution"],
             frontend_defines,
+            blocked_frontend_defines,
         ),
     }
 
