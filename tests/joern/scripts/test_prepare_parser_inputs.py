@@ -48,7 +48,7 @@ class PrepareParserInputsTests(unittest.TestCase):
         self.assertEqual([row["language"] for row in attempts], ["cpp", "c"])
 
 
-    def test_parser_compatibility_defines_are_selected_from_allowlist(self) -> None:
+    def test_parser_compatibility_constraints_are_selected_from_discovered_artifact(self) -> None:
         profile = {
             "definitions": [
                 {"token": "IN", "define": "IN"},
@@ -57,15 +57,16 @@ class PrepareParserInputsTests(unittest.TestCase):
             ]
         }
         source = b"void f(IN int *x, OUT int *y); static __always_inline int g(void);\n"
-        self.assertEqual(
-            MODULE.parser_compatibility_defines(source, profile),
-            ["IN", "OUT", "__always_inline=inline"],
-        )
+        required, blocked = MODULE.parser_compatibility_define_constraints(source, profile)
+        self.assertEqual(required, ["IN", "OUT", "__always_inline=inline"])
+        self.assertEqual(blocked, [])
 
     def test_parser_compatibility_define_does_not_override_source_lifecycle(self) -> None:
         profile = {"definitions": [{"token": "IN", "define": "IN"}]}
         source = b"#define IN const\nvoid f(IN int *x);\n"
-        self.assertEqual(MODULE.parser_compatibility_defines(source, profile), [])
+        required, blocked = MODULE.parser_compatibility_define_constraints(source, profile)
+        self.assertEqual(required, [])
+        self.assertEqual(blocked, ["IN"])
 
     def test_parser_compatibility_lifecycle_is_recorded_as_blocked(self) -> None:
         profile = {"definitions": [{"token": "IN", "define": "IN"}]}

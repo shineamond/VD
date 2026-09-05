@@ -133,6 +133,34 @@ class RunParseMethodTests(unittest.TestCase):
         self.assertEqual(chunks[0]["frontend_defines"], ["IN"])
         self.assertEqual(chunks[1]["blocked_frontend_defines"], ["IN"])
 
+    def test_load_all_parser_ready_rows_excludes_coverage_exclusions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "views.jsonl"
+            path.write_text(
+                '{"view_id":"v2","terminal_status":"coverage_excluded_macro_deferred"}\n'
+                '{"view_id":"v1","terminal_status":"parser_ready"}\n'
+                '{"view_id":"v3","terminal_status":"parser_ready"}\n'
+            )
+            rows = m.load_all_parser_ready_rows(path)
+        self.assertEqual([row["view_id"] for row in rows], ["v1", "v3"])
+
+    def test_selected_view_ids_accepts_full_mode_without_explicit_ids(self) -> None:
+        args = type("Args", (), {
+            "view_id": [],
+            "view_id_file": None,
+            "all_parser_ready_views": True,
+        })()
+        self.assertEqual(m.selected_view_ids(args), set())
+
+    def test_selected_view_ids_rejects_mixed_full_and_explicit_modes(self) -> None:
+        args = type("Args", (), {
+            "view_id": ["v1"],
+            "view_id_file": None,
+            "all_parser_ready_views": True,
+        })()
+        with self.assertRaises(ValueError):
+            m.selected_view_ids(args)
+
     def test_scratch_run_directory_preserves_prior_runs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

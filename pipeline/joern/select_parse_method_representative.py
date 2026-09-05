@@ -16,7 +16,7 @@ except ModuleNotFoundError:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from pipeline.macro.artifact_io import iter_jsonl, sha256_file
 
-SELECTOR = {"name": "parse_method_shard_selector", "version": 1}
+SELECTOR = {"name": "parse_method_representative_selector", "version": 1}
 
 BUCKETS = (
     ("canonical_heuristic_cpp", "canonical_snippet", "heuristic", "cpp", "single"),

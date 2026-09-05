@@ -88,6 +88,22 @@ def load_rows(path: Path, view_ids: set[str]) -> list[dict[str, Any]]:
     return sorted(rows, key=lambda row: row["view_id"])
 
 
+def load_all_parser_ready_rows(path: Path) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for row in iter_jsonl(path):
+        if row.get("terminal_status") != "parser_ready":
+            continue
+        view_id = row.get("view_id")
+        if not isinstance(view_id, str):
+            raise ValueError("parser-ready row lacks string view_id")
+        if view_id in seen:
+            raise ValueError(f"duplicate parser view {view_id}")
+        seen.add(view_id)
+        rows.append(row)
+    return sorted(rows, key=lambda row: row["view_id"])
+
+
 def load_contexts(
     path: Path,
     sample_ids: set[str],
@@ -593,6 +609,7 @@ def write_artifact(
     output_dir: Path,
     inputs: dict[str, Any],
     view_ids: list[str],
+    selection_mode: str,
     dataset: str,
     execution: dict[str, Any],
 ) -> None:
@@ -622,9 +639,10 @@ def write_artifact(
         "dataset": dataset,
         "recovery_policy": RECOVERY_POLICY,
         "scope": {
-            "representative_shard": True,
+            "selection_mode": selection_mode,
+            "representative_shard": selection_mode == "representative_view_ids",
             "production_toolchain_claimed": False,
-            "view_ids": sorted(view_ids),
+            "selected_view_count": len(view_ids),
             "execution_policy": execution["policy"],
             "chunk_size": execution["chunk_size"],
         },
@@ -643,6 +661,8 @@ def write_artifact(
             }
         },
     }
+    if selection_mode == "representative_view_ids":
+        summary["scope"]["view_ids"] = sorted(view_ids)
     summary_bytes = pretty_json_bytes(summary)
     (staging / "summary.json").write_bytes(summary_bytes)
 
@@ -668,6 +688,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--chunk-size", type=int, default=64)
     parser.add_argument("--view-id", action="append", default=[])
     parser.add_argument("--view-id-file", type=Path)
+    parser.add_argument("--all-parser-ready-views", action="store_true")
     parser.add_argument("--parse-jvm-arg", action="append", default=[])
     parser.add_argument("--script-jvm-arg", action="append", default=[])
     return parser.parse_args()
@@ -682,9 +703,10 @@ def selected_view_ids(args: argparse.Namespace) -> set[str]:
             for line in args.view_id_file.read_text().splitlines()
             if line.strip() and not line.lstrip().startswith("#")
         )
-
-    if not view_ids:
-        raise ValueError("at least one --view-id or --view-id-file entry is required")
+    if args.all_parser_ready_views and view_ids:
+        raise ValueError("--all-parser-ready-views cannot be combined with --view-id/--view-id-file")
+    if not args.all_parser_ready_views and not view_ids:
+        raise ValueError("use --all-parser-ready-views or provide --view-id/--view-id-file")
     return view_ids
 
 
@@ -698,7 +720,7 @@ def main() -> None:
     args.output_dir = args.output_dir.resolve()
     args.scratch_root = args.scratch_root.resolve()
 
-    view_ids = selected_view_ids(args)
+    requested_view_ids = selected_view_ids(args)
     parser_summary = args.parser_inputs / "summary.json"
     dataset = dataset_from_summary(parser_summary)
     materialized_summary = args.materialized_dir / "summary.json"
@@ -708,7 +730,14 @@ def main() -> None:
             f"dataset mismatch: parser inputs={dataset!r}, materialized={materialized_dataset!r}"
         )
     parser_manifest = args.parser_inputs / "parser_input_views.jsonl"
-    rows = load_rows(parser_manifest, view_ids)
+    if args.all_parser_ready_views:
+        rows = load_all_parser_ready_rows(parser_manifest)
+        selection_mode = "all_parser_ready_views"
+        view_ids = {row["view_id"] for row in rows}
+    else:
+        rows = load_rows(parser_manifest, requested_view_ids)
+        selection_mode = "representative_view_ids"
+        view_ids = requested_view_ids
     sample_ids = {
         sample_id
         for row in rows
@@ -734,7 +763,9 @@ def main() -> None:
         "runner": RUNNER,
         "execution_policy": EXECUTION_POLICY,
         "chunk_size": args.chunk_size,
-        "view_ids": sorted(view_ids),
+        "selection_mode": selection_mode,
+        "selected_view_count": len(view_ids),
+        "view_ids": sorted(view_ids) if selection_mode == "representative_view_ids" else None,
         "chunks": chunks_manifest,
     }
     (run_dir / "run_manifest.json").write_bytes(pretty_json_bytes(run_manifest))
@@ -752,7 +783,7 @@ def main() -> None:
             else None
         ),
     }
-    write_artifact(results, args.output_dir, inputs, sorted(view_ids), dataset, execution)
+    write_artifact(results, args.output_dir, inputs, sorted(view_ids), selection_mode, dataset, execution)
 
 
 if __name__ == "__main__":
