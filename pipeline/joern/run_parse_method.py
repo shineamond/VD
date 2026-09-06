@@ -604,6 +604,58 @@ def grouped_parse_views(
     }
     return results, execution, chunks_manifest
 
+def load_parse_result_rows(results_dir: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    summary_path = results_dir / "summary.json"
+    results_path = results_dir / "sample_parse_method_results.jsonl"
+    if not summary_path.is_file() or not results_path.is_file():
+        raise ValueError(f"parse artifact incomplete: {results_dir}")
+    summary = json.loads(summary_path.read_text())
+    rows = [json.loads(line) for line in results_path.read_text().splitlines() if line.strip()]
+    return rows, summary
+
+
+def failed_view_ids_from_results(rows: list[dict[str, Any]]) -> set[str]:
+    return {
+        row["view_id"]
+        for row in rows
+        if row.get("terminal_status") != "target_method_resolved"
+    }
+
+
+def compatibility_affected_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        row
+        for row in rows
+        if any(attempt.get("frontend_defines") for attempt in row.get("parse_attempts", []))
+    ]
+
+
+def merge_baseline_retry_results(
+    baseline_rows: list[dict[str, Any]],
+    retry_rows: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    retry_by_key = {(row["view_id"], row["sample_id"]): row for row in retry_rows}
+    merged: list[dict[str, Any]] = []
+    reused_resolved = 0
+    replaced_incomplete = 0
+    for baseline in baseline_rows:
+        key = (baseline["view_id"], baseline["sample_id"])
+        if baseline.get("terminal_status") == "target_method_resolved":
+            merged.append(baseline)
+            reused_resolved += 1
+            continue
+        retry = retry_by_key.get(key)
+        if retry is None:
+            merged.append(baseline)
+        else:
+            merged.append(retry)
+            replaced_incomplete += 1
+    return merged, {
+        "baseline_resolved_samples_reused": reused_resolved,
+        "baseline_incomplete_samples_retried": replaced_incomplete,
+    }
+
+
 def write_artifact(
     rows: list[dict[str, Any]],
     output_dir: Path,
@@ -612,6 +664,7 @@ def write_artifact(
     selection_mode: str,
     dataset: str,
     execution: dict[str, Any],
+    merge_stats: dict[str, int] | None = None,
 ) -> None:
     if output_dir.exists():
         raise FileExistsError(output_dir)
@@ -653,6 +706,7 @@ def write_artifact(
             "parse_chunks": execution["parse_chunks"],
             "parse_success_chunks": execution["parse_success_chunks"],
             "inventory_runs": execution["inventory_runs"],
+            **(merge_stats or {}),
         },
         "artifacts": {
             "sample_parse_method_results.jsonl": {
@@ -689,6 +743,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--view-id", action="append", default=[])
     parser.add_argument("--view-id-file", type=Path)
     parser.add_argument("--all-parser-ready-views", action="store_true")
+    parser.add_argument("--baseline-results-dir", type=Path)
     parser.add_argument("--parse-jvm-arg", action="append", default=[])
     parser.add_argument("--script-jvm-arg", action="append", default=[])
     return parser.parse_args()
@@ -703,10 +758,9 @@ def selected_view_ids(args: argparse.Namespace) -> set[str]:
             for line in args.view_id_file.read_text().splitlines()
             if line.strip() and not line.lstrip().startswith("#")
         )
-    if args.all_parser_ready_views and view_ids:
-        raise ValueError("--all-parser-ready-views cannot be combined with --view-id/--view-id-file")
-    if not args.all_parser_ready_views and not view_ids:
-        raise ValueError("use --all-parser-ready-views or provide --view-id/--view-id-file")
+    modes = int(bool(args.all_parser_ready_views)) + int(bool(view_ids)) + int(args.baseline_results_dir is not None)
+    if modes != 1:
+        raise ValueError("choose exactly one of --all-parser-ready-views, --baseline-results-dir, or --view-id/--view-id-file")
     return view_ids
 
 
@@ -721,6 +775,8 @@ def main() -> None:
     args.scratch_root = args.scratch_root.resolve()
 
     requested_view_ids = selected_view_ids(args)
+    if args.baseline_results_dir is not None:
+        args.baseline_results_dir = args.baseline_results_dir.resolve()
     parser_summary = args.parser_inputs / "summary.json"
     dataset = dataset_from_summary(parser_summary)
     materialized_summary = args.materialized_dir / "summary.json"
@@ -730,7 +786,19 @@ def main() -> None:
             f"dataset mismatch: parser inputs={dataset!r}, materialized={materialized_dataset!r}"
         )
     parser_manifest = args.parser_inputs / "parser_input_views.jsonl"
-    if args.all_parser_ready_views:
+    baseline_rows: list[dict[str, Any]] | None = None
+    baseline_summary: dict[str, Any] | None = None
+    merge_stats: dict[str, int] | None = None
+    if args.baseline_results_dir is not None:
+        baseline_rows, baseline_summary = load_parse_result_rows(args.baseline_results_dir)
+        if baseline_summary.get("dataset") != dataset:
+            raise ValueError("baseline parse dataset differs from parser inputs")
+        failed_view_ids = failed_view_ids_from_results(baseline_rows)
+        failed_rows = load_rows(parser_manifest, failed_view_ids) if failed_view_ids else []
+        rows = compatibility_affected_rows(failed_rows)
+        selection_mode = "baseline_failed_compatibility_affected_retry_merge"
+        view_ids = {row["view_id"] for row in baseline_rows}
+    elif args.all_parser_ready_views:
         rows = load_all_parser_ready_rows(parser_manifest)
         selection_mode = "all_parser_ready_views"
         view_ids = {row["view_id"] for row in rows}
@@ -743,12 +811,12 @@ def main() -> None:
         for row in rows
         for sample_id in row.get("selected_sample_ids", [])
     }
-    contexts = load_contexts(args.sample_context, sample_ids)
+    contexts = load_contexts(args.sample_context, sample_ids) if sample_ids else {}
 
     if args.chunk_size < 1:
         raise ValueError("--chunk-size must be >= 1")
     run_dir = create_scratch_run_dir(args.scratch_root)
-    results, execution, chunks_manifest = grouped_parse_views(
+    retry_results, execution, chunks_manifest = grouped_parse_views(
         rows,
         contexts,
         args.materialized_dir,
@@ -759,12 +827,20 @@ def main() -> None:
         args.script_jvm_arg,
         args.chunk_size,
     )
+    if baseline_rows is not None:
+        results, merge_stats = merge_baseline_retry_results(baseline_rows, retry_results)
+        merge_stats["baseline_problematic_views"] = len(failed_view_ids)
+        merge_stats["compatibility_affected_retry_views"] = len(rows)
+        merge_stats["baseline_problematic_views_reused_without_retry"] = len(failed_view_ids) - len(rows)
+    else:
+        results = retry_results
     run_manifest = {
         "runner": RUNNER,
         "execution_policy": EXECUTION_POLICY,
         "chunk_size": args.chunk_size,
         "selection_mode": selection_mode,
         "selected_view_count": len(view_ids),
+        "retry_view_ids": sorted(row["view_id"] for row in rows) if baseline_rows is not None else None,
         "view_ids": sorted(view_ids) if selection_mode == "representative_view_ids" else None,
         "chunks": chunks_manifest,
     }
@@ -782,8 +858,27 @@ def main() -> None:
             if args.view_id_file is not None
             else None
         ),
+        "baseline_parse_summary_sha256": (
+            sha256_file(args.baseline_results_dir / "summary.json")
+            if args.baseline_results_dir is not None
+            else None
+        ),
+        "baseline_parse_results_sha256": (
+            sha256_file(args.baseline_results_dir / "sample_parse_method_results.jsonl")
+            if args.baseline_results_dir is not None
+            else None
+        ),
     }
-    write_artifact(results, args.output_dir, inputs, sorted(view_ids), selection_mode, dataset, execution)
+    write_artifact(
+        results,
+        args.output_dir,
+        inputs,
+        sorted(view_ids),
+        selection_mode,
+        dataset,
+        execution,
+        merge_stats=merge_stats,
+    )
 
 
 if __name__ == "__main__":

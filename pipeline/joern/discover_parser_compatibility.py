@@ -12,15 +12,11 @@ from typing import Any
 
 try:
     from pipeline.joern.run_parse_method import (
-        attempt_environment,
         create_scratch_run_dir,
+        grouped_parse_views,
         load_contexts,
-        load_method_inventory,
         load_rows,
-        materialize_chunk_sources,
         pretty_json_bytes,
-        recover_selected_samples,
-        run_parse_attempt,
         safe_source,
     )
     from pipeline.macro.artifact_io import sha256_file
@@ -28,15 +24,11 @@ except ModuleNotFoundError:
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from pipeline.joern.run_parse_method import (
-        attempt_environment,
         create_scratch_run_dir,
+        grouped_parse_views,
         load_contexts,
-        load_method_inventory,
         load_rows,
-        materialize_chunk_sources,
         pretty_json_bytes,
-        recover_selected_samples,
-        run_parse_attempt,
         safe_source,
     )
     from pipeline.macro.artifact_io import sha256_file
@@ -121,181 +113,6 @@ def mine_candidates(
     return [found[token] for token in sorted(found)][:max_candidates]
 
 
-def baseline_attempt(attempt: dict[str, Any]) -> dict[str, Any]:
-    return {
-        key: value
-        for key, value in attempt.items()
-        if key not in {"frontend_defines", "blocked_frontend_defines"}
-    }
-
-
-def probe_view(
-    *,
-    row: dict[str, Any],
-    contexts: dict[str, dict[str, Any]],
-    materialized_dir: Path,
-    joern_home: Path,
-    inventory_script: Path,
-    run_dir: Path,
-    parse_jvm_args: list[str],
-    script_jvm_args: list[str],
-    frontend_defines: list[str],
-    probe_id: str,
-) -> dict[str, Any]:
-    resolved_any: set[str] = set()
-    attempts_log: list[dict[str, Any]] = []
-    selected = list(row.get("selected_sample_ids", []))
-    for original in row["parse_attempts"]:
-        attempt = baseline_attempt(original)
-        work_dir = run_dir / "probes" / probe_id / f"attempt_{attempt['attempt_index']}_{attempt['language']}"
-        source_dir = work_dir / "src"
-        work_dir.mkdir(parents=True)
-        task = {"row": row, "attempt": attempt}
-        materialize_chunk_sources([task], materialized_dir, source_dir)
-        env = attempt_environment(work_dir)
-        cpg_path = work_dir / "cpg.bin"
-        parse_ok = run_parse_attempt(
-            joern_home=joern_home,
-            parse_jvm_args=parse_jvm_args,
-            source_dir=source_dir,
-            cpg_path=cpg_path,
-            work_dir=work_dir,
-            env=env,
-            log_path=work_dir / "parse.log",
-            frontend_defines=frontend_defines,
-        )
-        log: dict[str, Any] = {
-            "attempt_index": attempt["attempt_index"],
-            "language": attempt["language"],
-            "parse_ok": parse_ok,
-        }
-        if not parse_ok:
-            attempts_log.append(log)
-            continue
-        methods = load_method_inventory(
-            joern_home=joern_home,
-            script_jvm_args=script_jvm_args,
-            inventory_script=inventory_script,
-            cpg_path=cpg_path,
-            work_dir=work_dir,
-            env=env,
-            log_path=work_dir / "inventory.log",
-            chunk_id=probe_id,
-        )
-        recovered = recover_selected_samples(selected, contexts, methods, attempt["scratch_filename"])
-        resolved = {
-            result["sample_id"]
-            for result in recovered
-            if result["terminal_status"] == "target_method_resolved"
-        }
-        resolved_any.update(resolved)
-        log["resolved_target_samples"] = len(resolved)
-        log["selected_sample_count"] = len(selected)
-        attempts_log.append(log)
-        if len(resolved) == len(selected):
-            return {
-                "target_viable": True,
-                "selected_frontend": attempt["language"],
-                "resolved_any": sorted(resolved_any),
-                "attempts": attempts_log,
-            }
-    return {
-        "target_viable": False,
-        "selected_frontend": None,
-        "resolved_any": sorted(resolved_any),
-        "attempts": attempts_log,
-    }
-
-
-def discover_view(
-    *,
-    row: dict[str, Any],
-    unresolved_sample_ids: list[str],
-    contexts: dict[str, dict[str, Any]],
-    materialized_dir: Path,
-    joern_home: Path,
-    inventory_script: Path,
-    run_dir: Path,
-    parse_jvm_args: list[str],
-    script_jvm_args: list[str],
-    policy: dict[str, Any],
-) -> dict[str, Any]:
-    view_id = row["view_id"]
-    cache: dict[tuple[str, ...], dict[str, Any]] = {
-        (): {"target_viable": False, "selected_frontend": None, "resolved_any": [], "attempts": []}
-    }
-    probe_counter = 0
-
-    def probe(defines: list[str]) -> dict[str, Any]:
-        nonlocal probe_counter
-        key = tuple(sorted(defines))
-        if key not in cache:
-            probe_counter += 1
-            cache[key] = probe_view(
-                row=row,
-                contexts=contexts,
-                materialized_dir=materialized_dir,
-                joern_home=joern_home,
-                inventory_script=inventory_script,
-                run_dir=run_dir,
-                parse_jvm_args=parse_jvm_args,
-                script_jvm_args=script_jvm_args,
-                frontend_defines=list(key),
-                probe_id=f"{view_id}_{probe_counter:03d}",
-            )
-        return cache[key]
-
-    source = safe_source(materialized_dir, row["emitted_source"]["path"]).read_bytes()
-    candidates = mine_candidates(source, unresolved_sample_ids, contexts, policy)
-    if not candidates:
-        return {
-            "view_id": view_id,
-            "status": "unresolved_no_candidates",
-            "required_defines": [],
-            "candidates": [],
-            "unresolved_sample_ids": unresolved_sample_ids,
-            "probe_count": 0,
-        }
-
-    chosen = [definition(c["token"], c["replacement_candidates"][0]) for c in candidates]
-    full = probe(chosen)
-    if not full["target_viable"]:
-        return {
-            "view_id": view_id,
-            "status": "unresolved_candidates_failed",
-            "required_defines": [],
-            "candidates": candidates,
-            "unresolved_sample_ids": unresolved_sample_ids,
-            "probe_count": probe_counter,
-        }
-
-    required = list(chosen)
-    for define_value in list(required):
-        trial = [item for item in required if item != define_value]
-        if probe(trial)["target_viable"]:
-            required = trial
-
-    evidence_by_define: dict[str, dict[str, Any]] = {}
-    for candidate in candidates:
-        preferred = definition(candidate["token"], candidate["replacement_candidates"][0])
-        if preferred in required:
-            evidence_by_define[preferred] = {
-                "token": candidate["token"],
-                "define": preferred,
-                "candidate_class": candidate["candidate_class"],
-                "basis": "syntactic_role_hypothesis_verified_by_differential_joern_probe",
-            }
-    return {
-        "view_id": view_id,
-        "status": "resolved_with_discovery",
-        "required_defines": sorted(required),
-        "definition_evidence": [evidence_by_define[d] for d in sorted(required)],
-        "candidates": candidates,
-        "unresolved_sample_ids": unresolved_sample_ids,
-        "probe_count": probe_counter,
-    }
-
-
 def load_baseline_failures(
     results_dir: Path, selected_ids: set[str] | None = None
 ) -> tuple[dict[str, list[str]], dict[str, Any]]:
@@ -322,6 +139,193 @@ def selected_sample_ids(rows: list[dict[str, Any]]) -> set[str]:
     return {sample_id for row in rows for sample_id in row.get("selected_sample_ids", [])}
 
 
+def probe_row(row: dict[str, Any], defines: list[str]) -> dict[str, Any]:
+    copied = json.loads(json.dumps(row))
+    for attempt in copied.get("parse_attempts", []):
+        attempt["frontend_defines"] = sorted(defines)
+    return copied
+
+
+def batch_probe(
+    *,
+    hypotheses: dict[str, list[str]],
+    rows_by_id: dict[str, dict[str, Any]],
+    contexts: dict[str, dict[str, Any]],
+    materialized_dir: Path,
+    joern_home: Path,
+    inventory_script: Path,
+    run_dir: Path,
+    parse_jvm_args: list[str],
+    script_jvm_args: list[str],
+    chunk_size: int,
+) -> tuple[dict[str, bool], dict[str, Any], list[dict[str, Any]]]:
+    probe_rows = [probe_row(rows_by_id[view_id], hypotheses[view_id]) for view_id in sorted(hypotheses)]
+    results, execution, chunks = grouped_parse_views(
+        probe_rows,
+        contexts,
+        materialized_dir,
+        joern_home,
+        inventory_script,
+        run_dir,
+        parse_jvm_args,
+        script_jvm_args,
+        chunk_size,
+    )
+    status: dict[str, bool] = {}
+    by_view: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for result in results:
+        by_view[result["view_id"]].append(result)
+    for view_id in hypotheses:
+        selected_count = len(rows_by_id[view_id].get("selected_sample_ids", []))
+        recovered = by_view.get(view_id, [])
+        status[view_id] = (
+            len(recovered) == selected_count
+            and all(result.get("terminal_status") == "target_method_resolved" for result in recovered)
+        )
+    return status, execution, chunks
+
+
+def discover_rows_batched(
+    *,
+    rows: list[dict[str, Any]],
+    failures: dict[str, list[str]],
+    contexts: dict[str, dict[str, Any]],
+    materialized_dir: Path,
+    joern_home: Path,
+    inventory_script: Path,
+    run_dir: Path,
+    parse_jvm_args: list[str],
+    script_jvm_args: list[str],
+    policy: dict[str, Any],
+    chunk_size: int,
+) -> tuple[list[dict[str, Any]], dict[str, Any], list[dict[str, Any]]]:
+    if chunk_size < 1:
+        raise ValueError("--probe-chunk-size must be >= 1")
+    rows_by_id = {row["view_id"]: row for row in rows}
+    states: dict[str, dict[str, Any]] = {}
+    discovered: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        view_id = row["view_id"]
+        source = safe_source(materialized_dir, row["emitted_source"]["path"]).read_bytes()
+        candidates = mine_candidates(source, failures[view_id], contexts, policy)
+        if not candidates:
+            discovered[view_id] = {
+                "view_id": view_id,
+                "status": "unresolved_no_candidates",
+                "required_defines": [],
+                "candidates": [],
+                "unresolved_sample_ids": failures[view_id],
+                "probe_count": 0,
+            }
+            continue
+        chosen = [definition(c["token"], c["replacement_candidates"][0]) for c in candidates]
+        states[view_id] = {
+            "candidates": candidates,
+            "required": list(chosen),
+            "deletion_order": list(chosen),
+            "next_delete": 0,
+            "probe_count": 0,
+            "phase": "full",
+        }
+
+    total_execution = {"parse_chunks": 0, "parse_success_chunks": 0, "inventory_runs": 0}
+    chunks_manifest: list[dict[str, Any]] = []
+    round_index = 0
+
+    while states:
+        hypotheses: dict[str, list[str]] = {}
+        viable: dict[str, bool] = {}
+        for view_id in sorted(states):
+            state = states[view_id]
+            if state["phase"] == "full":
+                hypothesis = list(state["required"])
+            else:
+                define_value = state["deletion_order"][state["next_delete"]]
+                hypothesis = [item for item in state["required"] if item != define_value]
+            if hypothesis:
+                hypotheses[view_id] = hypothesis
+                state["probe_count"] += 1
+            else:
+                viable[view_id] = False
+
+        if hypotheses:
+            round_dir = run_dir / f"batch_round_{round_index:03d}"
+            round_dir.mkdir(parents=True, exist_ok=True)
+            probed_viable, execution, chunks = batch_probe(
+                hypotheses=hypotheses,
+                rows_by_id=rows_by_id,
+                contexts=contexts,
+                materialized_dir=materialized_dir,
+                joern_home=joern_home,
+                inventory_script=inventory_script,
+                run_dir=round_dir,
+                parse_jvm_args=parse_jvm_args,
+                script_jvm_args=script_jvm_args,
+                chunk_size=chunk_size,
+            )
+            viable.update(probed_viable)
+            for key in total_execution:
+                total_execution[key] += int(execution[key])
+            for chunk in chunks:
+                chunks_manifest.append({"round": round_index, **chunk})
+
+        finished: list[str] = []
+        for view_id in sorted(states):
+            state = states[view_id]
+            if state["phase"] == "full":
+                if not viable[view_id]:
+                    discovered[view_id] = {
+                        "view_id": view_id,
+                        "status": "unresolved_candidates_failed",
+                        "required_defines": [],
+                        "candidates": state["candidates"],
+                        "unresolved_sample_ids": failures[view_id],
+                        "probe_count": state["probe_count"],
+                    }
+                    finished.append(view_id)
+                    continue
+                state["phase"] = "minimize"
+                if not state["deletion_order"]:
+                    finished.append(view_id)
+            else:
+                define_value = state["deletion_order"][state["next_delete"]]
+                if viable[view_id]:
+                    state["required"] = [item for item in state["required"] if item != define_value]
+                state["next_delete"] += 1
+                if state["next_delete"] >= len(state["deletion_order"]):
+                    finished.append(view_id)
+
+        for view_id in finished:
+            if view_id in discovered:
+                states.pop(view_id, None)
+                continue
+            state = states.pop(view_id)
+            evidence_by_define: dict[str, dict[str, Any]] = {}
+            for candidate in state["candidates"]:
+                preferred = definition(candidate["token"], candidate["replacement_candidates"][0])
+                if preferred in state["required"]:
+                    evidence_by_define[preferred] = {
+                        "token": candidate["token"],
+                        "define": preferred,
+                        "candidate_class": candidate["candidate_class"],
+                        "basis": "syntactic_role_hypothesis_verified_by_batched_differential_joern_probe",
+                    }
+            discovered[view_id] = {
+                "view_id": view_id,
+                "status": "resolved_with_discovery",
+                "required_defines": sorted(state["required"]),
+                "definition_evidence": [evidence_by_define[d] for d in sorted(state["required"])],
+                "candidates": state["candidates"],
+                "unresolved_sample_ids": failures[view_id],
+                "probe_count": state["probe_count"],
+            }
+        round_index += 1
+
+    total_execution["probe_rounds"] = round_index
+    total_execution["chunk_size"] = chunk_size
+    return [discovered[view_id] for view_id in sorted(discovered)], total_execution, chunks_manifest
+
+
 def write_artifact(
     *,
     output_dir: Path,
@@ -329,6 +333,7 @@ def write_artifact(
     rows: list[dict[str, Any]],
     inputs: dict[str, Any],
     policy: dict[str, Any],
+    execution: dict[str, Any] | None = None,
 ) -> None:
     if output_dir.exists():
         raise FileExistsError(output_dir)
@@ -384,6 +389,10 @@ def write_artifact(
             "status": dict(sorted(counts.items())),
             "discovered_definitions": len(definition_rows),
             "joern_probes": sum(int(row.get("probe_count", 0)) for row in rows),
+            "parse_chunks": int((execution or {}).get("parse_chunks", 0)),
+            "parse_success_chunks": int((execution or {}).get("parse_success_chunks", 0)),
+            "inventory_runs": int((execution or {}).get("inventory_runs", 0)),
+            "probe_rounds": int((execution or {}).get("probe_rounds", 0)),
         },
         "artifacts": {
             "view_constraints.jsonl": {"rows": len(rows), "sha256": view_digest.hexdigest()},
@@ -415,6 +424,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--scratch-root", type=Path, required=True)
     parser.add_argument("--view-id-file", type=Path)
+    parser.add_argument("--probe-chunk-size", type=int, default=64)
     parser.add_argument("--parse-jvm-arg", action="append", default=[])
     parser.add_argument("--script-jvm-arg", action="append", default=[])
     return parser.parse_args()
@@ -447,25 +457,27 @@ def main() -> None:
     contexts = load_contexts(args.sample_context, sample_ids) if sample_ids else {}
     run_dir = create_scratch_run_dir(args.scratch_root)
 
-    discovered = []
-    for row in rows:
-        discovered.append(discover_view(
-            row=row,
-            unresolved_sample_ids=failures[row["view_id"]],
-            contexts=contexts,
-            materialized_dir=args.materialized_dir,
-            joern_home=args.joern_home,
-            inventory_script=args.inventory_script,
-            run_dir=run_dir,
-            parse_jvm_args=args.parse_jvm_arg,
-            script_jvm_args=args.script_jvm_arg,
-            policy=policy,
-        ))
+    discovered, execution, chunks_manifest = discover_rows_batched(
+        rows=rows,
+        failures=failures,
+        contexts=contexts,
+        materialized_dir=args.materialized_dir,
+        joern_home=args.joern_home,
+        inventory_script=args.inventory_script,
+        run_dir=run_dir,
+        parse_jvm_args=args.parse_jvm_arg,
+        script_jvm_args=args.script_jvm_arg,
+        policy=policy,
+        chunk_size=args.probe_chunk_size,
+    )
 
     run_manifest = {
         "discoverer": DISCOVERER,
         "policy": POLICY,
         "view_ids": sorted(view_ids),
+        "probe_chunk_size": args.probe_chunk_size,
+        "execution": execution,
+        "chunks": chunks_manifest,
         "result_status": {row["view_id"]: row["status"] for row in discovered},
     }
     (run_dir / "run_manifest.json").write_bytes(pretty_json_bytes(run_manifest))
@@ -482,7 +494,7 @@ def main() -> None:
         "inventory_script_sha256": sha256_file(args.inventory_script),
         "view_selection_sha256": sha256_file(args.view_id_file) if args.view_id_file else None,
     }
-    write_artifact(output_dir=args.output_dir, dataset=dataset, rows=discovered, inputs=inputs, policy=policy)
+    write_artifact(output_dir=args.output_dir, dataset=dataset, rows=discovered, inputs=inputs, policy=policy, execution=execution)
 
 
 if __name__ == "__main__":

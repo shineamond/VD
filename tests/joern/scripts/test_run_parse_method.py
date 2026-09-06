@@ -149,6 +149,16 @@ class RunParseMethodTests(unittest.TestCase):
             "view_id": [],
             "view_id_file": None,
             "all_parser_ready_views": True,
+            "baseline_results_dir": None,
+        })()
+        self.assertEqual(m.selected_view_ids(args), set())
+
+    def test_selected_view_ids_accepts_baseline_retry_mode(self) -> None:
+        args = type("Args", (), {
+            "view_id": [],
+            "view_id_file": None,
+            "all_parser_ready_views": False,
+            "baseline_results_dir": Path("/tmp/baseline"),
         })()
         self.assertEqual(m.selected_view_ids(args), set())
 
@@ -157,9 +167,45 @@ class RunParseMethodTests(unittest.TestCase):
             "view_id": ["v1"],
             "view_id_file": None,
             "all_parser_ready_views": True,
+            "baseline_results_dir": None,
         })()
         with self.assertRaises(ValueError):
             m.selected_view_ids(args)
+
+    def test_merge_baseline_retry_preserves_baseline_resolved_rows(self) -> None:
+        baseline = [
+            {"view_id": "v", "sample_id": "s1", "terminal_status": "target_method_resolved", "method": {"name": "old"}},
+            {"view_id": "v", "sample_id": "s2", "terminal_status": "target_method_missing"},
+        ]
+        retry = [
+            {"view_id": "v", "sample_id": "s1", "terminal_status": "target_method_missing"},
+            {"view_id": "v", "sample_id": "s2", "terminal_status": "target_method_resolved", "method": {"name": "new"}},
+        ]
+        merged, stats = m.merge_baseline_retry_results(baseline, retry)
+        by_id = {row["sample_id"]: row for row in merged}
+        self.assertEqual(by_id["s1"]["method"]["name"], "old")
+        self.assertEqual(by_id["s2"]["method"]["name"], "new")
+        self.assertEqual(stats["baseline_resolved_samples_reused"], 1)
+        self.assertEqual(stats["baseline_incomplete_samples_retried"], 1)
+
+    def test_failed_view_ids_only_include_nonresolved_results(self) -> None:
+        rows = [
+            {"view_id": "v1", "terminal_status": "target_method_resolved"},
+            {"view_id": "v1", "terminal_status": "target_method_missing"},
+            {"view_id": "v2", "terminal_status": "target_method_resolved"},
+        ]
+        self.assertEqual(m.failed_view_ids_from_results(rows), {"v1"})
+
+    def test_compatibility_affected_rows_require_actual_frontend_defines(self) -> None:
+        rows = [
+            {"view_id": "v1", "parse_attempts": [{"frontend_defines": ["IN"]}]},
+            {"view_id": "v2", "parse_attempts": [{}]},
+            {"view_id": "v3", "parse_attempts": [{"frontend_defines": []}]},
+        ]
+        self.assertEqual(
+            [row["view_id"] for row in m.compatibility_affected_rows(rows)],
+            ["v1"],
+        )
 
     def test_scratch_run_directory_preserves_prior_runs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

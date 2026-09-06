@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 MODULE_PATH = Path(__file__).resolve().parents[3] / "pipeline/joern/discover_parser_compatibility.py"
 spec = importlib.util.spec_from_file_location("discover_parser_compatibility", MODULE_PATH)
@@ -64,6 +65,53 @@ class DiscoverParserCompatibilityTests(unittest.TestCase):
             m.selected_sample_ids(rows),
             {"already_resolved", "missing_target", "parse_failed"},
         )
+
+    def test_batched_discovery_evaluates_same_round_across_views_together(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for view_id in ("v1", "v2"):
+                (root / f"{view_id}.source").write_text("f(\n  IN TYPE *x\n)\n{\n}\n")
+            rows = [
+                {
+                    "view_id": view_id,
+                    "emitted_source": {"path": f"{view_id}.source"},
+                    "selected_sample_ids": [f"s{index}"],
+                    "parse_attempts": [{"attempt_index": 0, "language": "c", "scratch_filename": f"{view_id}.c"}],
+                }
+                for index, view_id in enumerate(("v1", "v2"), 1)
+            ]
+            failures = {"v1": ["s1"], "v2": ["s2"]}
+            contexts = {
+                "s1": {"snippet_match_start_line": 1, "snippet_match_end_line": 5},
+                "s2": {"snippet_match_start_line": 1, "snippet_match_end_line": 5},
+            }
+
+            def fake_batch_probe(**kwargs):
+                hypotheses = kwargs["hypotheses"]
+                viable = {view_id: bool(defines) for view_id, defines in hypotheses.items()}
+                execution = {"parse_chunks": 1, "parse_success_chunks": 1, "inventory_runs": 1}
+                return viable, execution, [{"chunk_id": "c", "view_ids": sorted(hypotheses)}]
+
+            with mock.patch.object(m, "batch_probe", side_effect=fake_batch_probe) as probe_mock:
+                discovered, execution, _ = m.discover_rows_batched(
+                    rows=rows,
+                    failures=failures,
+                    contexts=contexts,
+                    materialized_dir=root,
+                    joern_home=root / "joern",
+                    inventory_script=root / "inventory.sc",
+                    run_dir=root / "run",
+                    parse_jvm_args=[],
+                    script_jvm_args=[],
+                    policy=self.policy,
+                    chunk_size=10000,
+                )
+
+        self.assertEqual(probe_mock.call_count, 1)
+        self.assertEqual(execution["probe_rounds"], 2)
+        self.assertEqual(execution["parse_chunks"], 1)
+        self.assertTrue(all(row["required_defines"] == ["IN"] for row in discovered))
+        self.assertTrue(all(row["probe_count"] == 1 for row in discovered))
 
 
 if __name__ == "__main__":
