@@ -18,11 +18,9 @@ except ModuleNotFoundError:  # direct script execution from pipeline/joern
     from pipeline.macro.artifact_io import iter_jsonl, sha256_file
 
 PREPARER_NAME = "parser_input_preparer"
-PREPARER_VERSION = 7
+PREPARER_VERSION = 8
 SCHEMA_VERSION = 2
 FRONTEND_POLICY = {"name": "evidence_ordered_frontend_candidates", "version": 7}
-COMPATIBILITY_ARTIFACT = {"name": "parser_compatibility_discovery", "version": 2}
-COMPATIBILITY_APPLICATION_POLICY = {"name": "discovered_parser_compatibility_application", "version": 1}
 MATERIALIZER = {"name": "macro_view_sat_materializer", "version": 4}
 EMITTED_STATUS = "emitted_complete_branch_materialization"
 DEFERRED_STATUS = "deferred_unresolved_active_gates"
@@ -66,68 +64,6 @@ def strip_comments_and_literals(source: bytes) -> str:
         re.DOTALL,
     )
     return pattern.sub(" ", text)
-
-
-def load_parser_compatibility_artifact(
-    path: Path | None, dataset: str
-) -> tuple[dict[str, Any], dict[str, Any] | None]:
-    if path is None:
-        return {"definitions": []}, None
-    summary_path = path / "summary.json"
-    definitions_path = path / "definitions.json"
-    complete_path = path / "_COMPLETE.json"
-    if not summary_path.is_file() or not definitions_path.is_file() or not complete_path.is_file():
-        raise ValueError(f"parser compatibility artifact is incomplete: {path}")
-    summary = json.loads(summary_path.read_text())
-    if summary.get("artifact") != COMPATIBILITY_ARTIFACT or summary.get("schema_version") != 1:
-        raise ValueError("requires parser_compatibility_discovery/v2")
-    if summary.get("dataset") != dataset:
-        raise ValueError(
-            f"parser compatibility dataset mismatch: {summary.get('dataset')!r} != {dataset!r}"
-        )
-    document = json.loads(definitions_path.read_text())
-    if document.get("artifact") != COMPATIBILITY_ARTIFACT or document.get("schema_version") != 1:
-        raise ValueError("invalid parser compatibility definitions artifact")
-    definitions = document.get("definitions")
-    if not isinstance(definitions, list):
-        raise ValueError("parser compatibility artifact lacks definitions list")
-    seen: set[str] = set()
-    normalized: list[dict[str, str]] = []
-    for entry in definitions:
-        token = entry.get("token") if isinstance(entry, dict) else None
-        define = entry.get("define") if isinstance(entry, dict) else None
-        if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", token):
-            raise ValueError(f"invalid discovered parser compatibility token: {token!r}")
-        if token in seen or not isinstance(define, str) or not define:
-            raise ValueError(f"invalid discovered parser compatibility definition for {token!r}")
-        seen.add(token)
-        normalized.append({"token": token, "define": define})
-    provenance = {
-        "artifact": COMPATIBILITY_ARTIFACT,
-        "summary_sha256": sha256_file(summary_path),
-        "definitions_sha256": sha256_file(definitions_path),
-        "complete_sha256": sha256_file(complete_path),
-    }
-    return {"definitions": normalized}, provenance
-
-
-def parser_compatibility_define_constraints(
-    source: bytes, profile: dict[str, Any]
-) -> tuple[list[str], list[str]]:
-    stripped = strip_comments_and_literals(source)
-    raw = source.decode("utf-8", errors="ignore")
-    required: list[str] = []
-    blocked: list[str] = []
-    for entry in profile["definitions"]:
-        token = entry["token"]
-        define = entry["define"]
-        lifecycle = rf"(?m)^[ \t]*#[ \t]*(?:define|undef)[ \t]+{re.escape(token)}\b"
-        if re.search(lifecycle, raw):
-            blocked.append(define)
-            continue
-        if re.search(rf"\b{re.escape(token)}\b", stripped):
-            required.append(define)
-    return required, blocked
 
 
 def cpp_syntax_evidence(source: bytes) -> list[str]:
@@ -245,7 +181,6 @@ def build_row(
     row: dict[str, Any],
     *,
     verify_bytes: bool,
-    parser_compatibility: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     view_id = row.get("view_id")
     if not isinstance(view_id, str):
@@ -284,9 +219,6 @@ def build_row(
     frontend = row.get("frontend_builtin_profile", {})
     source_bytes = emitted_path.read_bytes()
     frontend_resolution = resolve_frontend(frontend, source_bytes)
-    frontend_defines, blocked_frontend_defines = parser_compatibility_define_constraints(
-        source_bytes, parser_compatibility or {"definitions": []}
-    )
     return {
         **base,
         "terminal_status": "parser_ready",
@@ -301,8 +233,6 @@ def build_row(
             view_id,
             frontend_resolution["language"],
             frontend_resolution["resolution"],
-            frontend_defines,
-            blocked_frontend_defines,
         ),
     }
 
@@ -311,7 +241,6 @@ def prepared_rows(
     materialized_dir: Path,
     *,
     verify_bytes: bool,
-    parser_compatibility: dict[str, Any] | None = None,
 ) -> Iterable[dict[str, Any]]:
     manifest = materialized_dir / "materialized_views.jsonl"
     seen: set[str] = set()
@@ -321,7 +250,6 @@ def prepared_rows(
             materialized_dir,
             source,
             verify_bytes=verify_bytes,
-            parser_compatibility=parser_compatibility,
         )
         if row["view_id"] in seen:
             raise ValueError(f"duplicate materialized view_id: {row['view_id']}")
@@ -377,7 +305,6 @@ def write_jsonl(path: Path, rows: list[dict[str, Any]]) -> str:
 def build_artifact(
     materialized_dir: Path,
     output_dir: Path,
-    parser_compatibility_dir: Path | None = None,
     *,
     verify_bytes: bool = True,
 ) -> None:
@@ -388,16 +315,12 @@ def build_artifact(
     dataset = materialized_summary.get("dataset")
     if not isinstance(dataset, str) or not dataset:
         raise ValueError("materialized summary lacks non-empty dataset identity")
-    parser_compatibility, compatibility_provenance = load_parser_compatibility_artifact(
-        parser_compatibility_dir, dataset
-    )
     if not manifest_path.is_file() or not complete_path.is_file():
         raise ValueError("materialized artifact is incomplete")
     rows = list(
         prepared_rows(
             materialized_dir,
             verify_bytes=verify_bytes,
-            parser_compatibility=parser_compatibility,
         )
     )
     counts = summarize(rows)
@@ -434,13 +357,6 @@ def build_artifact(
                 "source_bytes_changed_between_candidates": False,
             },
             "parser_success_promoted_to_source_or_macro_truth": False,
-            "parser_compatibility": {
-                "application_policy": COMPATIBILITY_APPLICATION_POLICY,
-                "source": "discovered_artifact" if compatibility_provenance else "none",
-                "artifact": compatibility_provenance["artifact"] if compatibility_provenance else None,
-                "source_bytes_changed": False,
-                "promoted_to_source_or_macro_truth": False,
-            },
             "macro_deferred_views_are_explicit_coverage_exclusions": True,
         },
         "inputs": {
@@ -448,15 +364,6 @@ def build_artifact(
             "materialized_views_sha256": sha256_file(manifest_path),
             "materialized_complete_sha256": sha256_file(complete_path),
             "materialized_emitted_tree_sha256": materialized_summary.get("artifacts", {}).get("emitted_tree_sha256"),
-            "parser_compatibility_summary_sha256": (
-                compatibility_provenance["summary_sha256"] if compatibility_provenance else None
-            ),
-            "parser_compatibility_definitions_sha256": (
-                compatibility_provenance["definitions_sha256"] if compatibility_provenance else None
-            ),
-            "parser_compatibility_complete_sha256": (
-                compatibility_provenance["complete_sha256"] if compatibility_provenance else None
-            ),
         },
         "counts": counts,
         "count_invariants": {
@@ -492,7 +399,6 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Prepare deterministic parser-input manifest from canonical materialization")
     parser.add_argument("--materialized-dir", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--parser-compatibility", type=Path)
     parser.add_argument("--check", action="store_true", help="rebuild in a temporary sibling and compare exact bytes")
     parser.add_argument("--verify-emitted-bytes", action="store_true", help="audit mode: re-hash every emitted source file before preparing the manifest")
     return parser.parse_args()
@@ -505,7 +411,6 @@ def main() -> None:
         build_artifact(
             args.materialized_dir,
             args.output_dir,
-            args.parser_compatibility,
             verify_bytes=verify_bytes,
         )
         return
@@ -518,7 +423,6 @@ def main() -> None:
         build_artifact(
             args.materialized_dir,
             check_dir,
-            args.parser_compatibility,
             verify_bytes=verify_bytes,
         )
         compare_artifacts(args.output_dir, check_dir)

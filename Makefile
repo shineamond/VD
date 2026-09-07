@@ -37,14 +37,14 @@ PRIMEVUL_PARSE_METHOD_REP_SELECTION ?= $(DATA_ROOT)/processed/primevul/parse_met
 PRIMEVUL_PARSE_METHOD_REP_VIEWS := $(PRIMEVUL_PARSE_METHOD_REP_SELECTION)/view_ids.txt
 PRIMEVUL_PARSE_METHOD_REP_BASELINE ?= $(DATA_ROOT)/processed/primevul/parse_method_representative_baseline
 PRIMEVUL_PARSER_COMPATIBILITY_REP ?= $(DATA_ROOT)/processed/primevul/parser_compatibility_representative
-PRIMEVUL_PARSER_INPUTS_REP_COMPATIBILITY ?= $(DATA_ROOT)/processed/primevul/parser_inputs_representative_compatibility
+PRIMEVUL_PARSER_INPUT_UPDATES_REP_COMPATIBILITY ?= $(DATA_ROOT)/processed/primevul/parser_input_updates_representative_compatibility
 PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY ?= $(DATA_ROOT)/processed/primevul/parse_method_representative_delta_plan_compatibility
 PRIMEVUL_PARSE_METHOD_REP_DELTA_COMPATIBILITY ?= $(DATA_ROOT)/processed/primevul/parse_method_representative_delta_compatibility
 PRIMEVUL_METHOD_RESULTS_REP ?= $(DATA_ROOT)/processed/primevul/method_results_representative
 
 PRIMEVUL_PARSE_METHOD_FULL_BASELINE ?= $(DATA_ROOT)/processed/primevul/parse_method_full_baseline
 PRIMEVUL_PARSER_COMPATIBILITY_FULL ?= $(DATA_ROOT)/processed/primevul/parser_compatibility_full
-PRIMEVUL_PARSER_INPUTS_FULL_COMPATIBILITY ?= $(DATA_ROOT)/processed/primevul/parser_inputs_full_compatibility
+PRIMEVUL_PARSER_INPUT_UPDATES_FULL_COMPATIBILITY ?= $(DATA_ROOT)/processed/primevul/parser_input_updates_full_compatibility
 PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY ?= $(DATA_ROOT)/processed/primevul/parse_method_full_delta_plan_compatibility
 PRIMEVUL_PARSE_METHOD_FULL_DELTA_COMPATIBILITY ?= $(DATA_ROOT)/processed/primevul/parse_method_full_delta_compatibility
 PRIMEVUL_METHOD_RESULTS_FULL ?= $(DATA_ROOT)/processed/primevul/method_results_full
@@ -73,12 +73,12 @@ JOERN_SCRATCH_ROOT ?= artifacts
 	primevul-select-parse-method-representative check-primevul-select-parse-method-representative \
 	primevul-parse-method-representative-baseline check-primevul-parse-method-representative-baseline \
 	primevul-discover-parser-compatibility-representative check-primevul-discover-parser-compatibility-representative \
-	primevul-prepare-parser-inputs-representative-compatibility check-primevul-prepare-parser-inputs-representative-compatibility \
+	primevul-prepare-parse-method-representative-delta-compatibility check-primevul-prepare-parse-method-representative-delta-compatibility \
 	primevul-parse-method-representative-delta-compatibility check-primevul-parse-method-representative-delta-compatibility \
 	primevul-finalize-method-results-representative check-primevul-finalize-method-results-representative \
 	primevul-parse-method-full-baseline check-primevul-parse-method-full-baseline \
 	primevul-discover-parser-compatibility-full check-primevul-discover-parser-compatibility-full \
-	primevul-prepare-parser-inputs-full-compatibility check-primevul-prepare-parser-inputs-full-compatibility \
+	primevul-prepare-parse-method-full-delta-compatibility check-primevul-prepare-parse-method-full-delta-compatibility \
 	primevul-parse-method-full-delta-compatibility check-primevul-parse-method-full-delta-compatibility \
 	primevul-finalize-method-results-full check-primevul-finalize-method-results-full \
 	primevul-ingest check-primevul-ingest primevul-macro \
@@ -359,27 +359,31 @@ check-primevul-discover-parser-compatibility-representative:
 	rm -rf "$(PRIMEVUL_PARSER_COMPATIBILITY_REP).check"
 	@echo "PrimeVul representative parser compatibility discovery determinism: PASS"
 
-primevul-prepare-parser-inputs-representative-compatibility:
-	python3 pipeline/joern/prepare_parser_inputs.py --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --output-dir "$(PRIMEVUL_PARSER_INPUTS_REP_COMPATIBILITY)" --parser-compatibility "$(PRIMEVUL_PARSER_COMPATIBILITY_REP)"
-	python3 pipeline/joern/plan_parse_method_delta.py --baseline-results "$(PRIMEVUL_PARSE_METHOD_REP_BASELINE)" --baseline-parser-inputs "$(PRIMEVUL_PARSER_INPUTS_BASE)" --updated-parser-inputs "$(PRIMEVUL_PARSER_INPUTS_REP_COMPATIBILITY)" --output-dir "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY)"
+primevul-prepare-parse-method-representative-delta-compatibility:
+	python3 pipeline/joern/derive_parser_input_updates.py --base-parser-inputs "$(PRIMEVUL_PARSER_INPUTS_BASE)" --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --parser-compatibility "$(PRIMEVUL_PARSER_COMPATIBILITY_REP)" --view-id-file "$(PRIMEVUL_PARSE_METHOD_REP_VIEWS)" --output-dir "$(PRIMEVUL_PARSER_INPUT_UPDATES_REP_COMPATIBILITY)"
+	python3 pipeline/joern/plan_parse_method_delta.py --baseline-results "$(PRIMEVUL_PARSE_METHOD_REP_BASELINE)" --baseline-parser-inputs "$(PRIMEVUL_PARSER_INPUTS_BASE)" --parser-input-updates "$(PRIMEVUL_PARSER_INPUT_UPDATES_REP_COMPATIBILITY)" --output-dir "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY)"
 
-check-primevul-prepare-parser-inputs-representative-compatibility:
-	python3 pipeline/joern/prepare_parser_inputs.py --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --output-dir "$(PRIMEVUL_PARSER_INPUTS_REP_COMPATIBILITY)" --parser-compatibility "$(PRIMEVUL_PARSER_COMPATIBILITY_REP)" --check
-	rm -rf "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY).check"
-	python3 pipeline/joern/plan_parse_method_delta.py --baseline-results "$(PRIMEVUL_PARSE_METHOD_REP_BASELINE)" --baseline-parser-inputs "$(PRIMEVUL_PARSER_INPUTS_BASE)" --updated-parser-inputs "$(PRIMEVUL_PARSER_INPUTS_REP_COMPATIBILITY)" --output-dir "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY).check"
+check-primevul-prepare-parse-method-representative-delta-compatibility:
+	rm -rf "$(PRIMEVUL_PARSER_INPUT_UPDATES_REP_COMPATIBILITY).check" "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY).check"
+	python3 pipeline/joern/derive_parser_input_updates.py --base-parser-inputs "$(PRIMEVUL_PARSER_INPUTS_BASE)" --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --parser-compatibility "$(PRIMEVUL_PARSER_COMPATIBILITY_REP)" --view-id-file "$(PRIMEVUL_PARSE_METHOD_REP_VIEWS)" --output-dir "$(PRIMEVUL_PARSER_INPUT_UPDATES_REP_COMPATIBILITY).check"
+	cmp "$(PRIMEVUL_PARSER_INPUT_UPDATES_REP_COMPATIBILITY)/parser_input_updates.jsonl" "$(PRIMEVUL_PARSER_INPUT_UPDATES_REP_COMPATIBILITY).check/parser_input_updates.jsonl"
+	cmp "$(PRIMEVUL_PARSER_INPUT_UPDATES_REP_COMPATIBILITY)/summary.json" "$(PRIMEVUL_PARSER_INPUT_UPDATES_REP_COMPATIBILITY).check/summary.json"
+	cmp "$(PRIMEVUL_PARSER_INPUT_UPDATES_REP_COMPATIBILITY)/_COMPLETE.json" "$(PRIMEVUL_PARSER_INPUT_UPDATES_REP_COMPATIBILITY).check/_COMPLETE.json"
+	python3 pipeline/joern/plan_parse_method_delta.py --baseline-results "$(PRIMEVUL_PARSE_METHOD_REP_BASELINE)" --baseline-parser-inputs "$(PRIMEVUL_PARSER_INPUTS_BASE)" --parser-input-updates "$(PRIMEVUL_PARSER_INPUT_UPDATES_REP_COMPATIBILITY)" --output-dir "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY).check"
 	cmp "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY)/view_ids.txt" "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY).check/view_ids.txt"
 	cmp "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY)/delta_plan.jsonl" "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY).check/delta_plan.jsonl"
+	cmp "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY)/parser_input_views.jsonl" "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY).check/parser_input_views.jsonl"
 	cmp "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY)/summary.json" "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY).check/summary.json"
 	cmp "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY)/_COMPLETE.json" "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY).check/_COMPLETE.json"
-	rm -rf "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY).check"
-	@echo "PrimeVul representative compatibility parser-input + delta-plan determinism: PASS"
+	rm -rf "$(PRIMEVUL_PARSER_INPUT_UPDATES_REP_COMPATIBILITY).check" "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY).check"
+	@echo "PrimeVul representative compatibility update + delta-plan determinism: PASS"
 
 primevul-parse-method-representative-delta-compatibility:
-	bash -c 'set -euo pipefail; source config/toolchain.env; python3 pipeline/joern/run_parse_method.py --parser-inputs "$(PRIMEVUL_PARSER_INPUTS_REP_COMPATIBILITY)" --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --joern-home "$$JOERN_HOME" --inventory-script pipeline/joern/inventory_methods.sc --output-dir "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_COMPATIBILITY)" --scratch-root $(JOERN_SCRATCH_ROOT)/primevul_parse_method_representative_delta_compatibility_work --chunk-size "$(JOERN_PARSE_REPRESENTATIVE_CHUNK_SIZE)" --workers "$(JOERN_PARSE_WORKERS)" --view-id-file "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY)/view_ids.txt" --parse-jvm-arg=$$JOERN_PARSE_JVM_ARGS --script-jvm-arg=$$JOERN_SCRIPT_JVM_ARGS'
+	bash -c 'set -euo pipefail; source config/toolchain.env; python3 pipeline/joern/run_parse_method.py --parser-inputs "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY)" --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --joern-home "$$JOERN_HOME" --inventory-script pipeline/joern/inventory_methods.sc --output-dir "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_COMPATIBILITY)" --scratch-root $(JOERN_SCRATCH_ROOT)/primevul_parse_method_representative_delta_compatibility_work --chunk-size "$(JOERN_PARSE_REPRESENTATIVE_CHUNK_SIZE)" --workers "$(JOERN_PARSE_WORKERS)" --view-id-file "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY)/view_ids.txt" --parse-jvm-arg=$$JOERN_PARSE_JVM_ARGS --script-jvm-arg=$$JOERN_SCRIPT_JVM_ARGS'
 
 check-primevul-parse-method-representative-delta-compatibility:
 	rm -rf "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_COMPATIBILITY).check"
-	bash -c 'set -euo pipefail; source config/toolchain.env; python3 pipeline/joern/run_parse_method.py --parser-inputs "$(PRIMEVUL_PARSER_INPUTS_REP_COMPATIBILITY)" --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --joern-home "$$JOERN_HOME" --inventory-script pipeline/joern/inventory_methods.sc --output-dir "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_COMPATIBILITY).check" --scratch-root $(JOERN_SCRATCH_ROOT)/primevul_parse_method_representative_delta_compatibility_check_work --chunk-size "$(JOERN_PARSE_REPRESENTATIVE_CHUNK_SIZE)" --workers "$(JOERN_PARSE_WORKERS)" --view-id-file "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY)/view_ids.txt" --parse-jvm-arg=$$JOERN_PARSE_JVM_ARGS --script-jvm-arg=$$JOERN_SCRIPT_JVM_ARGS'
+	bash -c 'set -euo pipefail; source config/toolchain.env; python3 pipeline/joern/run_parse_method.py --parser-inputs "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY)" --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --joern-home "$$JOERN_HOME" --inventory-script pipeline/joern/inventory_methods.sc --output-dir "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_COMPATIBILITY).check" --scratch-root $(JOERN_SCRATCH_ROOT)/primevul_parse_method_representative_delta_compatibility_check_work --chunk-size "$(JOERN_PARSE_REPRESENTATIVE_CHUNK_SIZE)" --workers "$(JOERN_PARSE_WORKERS)" --view-id-file "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY)/view_ids.txt" --parse-jvm-arg=$$JOERN_PARSE_JVM_ARGS --script-jvm-arg=$$JOERN_SCRIPT_JVM_ARGS'
 	cmp "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_COMPATIBILITY)/sample_parse_method_results.jsonl" "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_COMPATIBILITY).check/sample_parse_method_results.jsonl"
 	cmp "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_COMPATIBILITY)/summary.json" "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_COMPATIBILITY).check/summary.json"
 	cmp "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_COMPATIBILITY)/_COMPLETE.json" "$(PRIMEVUL_PARSE_METHOD_REP_DELTA_COMPATIBILITY).check/_COMPLETE.json"
@@ -424,27 +428,31 @@ check-primevul-discover-parser-compatibility-full:
 	rm -rf "$(PRIMEVUL_PARSER_COMPATIBILITY_FULL).check"
 	@echo "PrimeVul full parser compatibility discovery determinism: PASS"
 
-primevul-prepare-parser-inputs-full-compatibility:
-	python3 pipeline/joern/prepare_parser_inputs.py --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --output-dir "$(PRIMEVUL_PARSER_INPUTS_FULL_COMPATIBILITY)" --parser-compatibility "$(PRIMEVUL_PARSER_COMPATIBILITY_FULL)"
-	python3 pipeline/joern/plan_parse_method_delta.py --baseline-results "$(PRIMEVUL_PARSE_METHOD_FULL_BASELINE)" --baseline-parser-inputs "$(PRIMEVUL_PARSER_INPUTS_BASE)" --updated-parser-inputs "$(PRIMEVUL_PARSER_INPUTS_FULL_COMPATIBILITY)" --output-dir "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY)"
+primevul-prepare-parse-method-full-delta-compatibility:
+	python3 pipeline/joern/derive_parser_input_updates.py --base-parser-inputs "$(PRIMEVUL_PARSER_INPUTS_BASE)" --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --parser-compatibility "$(PRIMEVUL_PARSER_COMPATIBILITY_FULL)" --output-dir "$(PRIMEVUL_PARSER_INPUT_UPDATES_FULL_COMPATIBILITY)"
+	python3 pipeline/joern/plan_parse_method_delta.py --baseline-results "$(PRIMEVUL_PARSE_METHOD_FULL_BASELINE)" --baseline-parser-inputs "$(PRIMEVUL_PARSER_INPUTS_BASE)" --parser-input-updates "$(PRIMEVUL_PARSER_INPUT_UPDATES_FULL_COMPATIBILITY)" --output-dir "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY)"
 
-check-primevul-prepare-parser-inputs-full-compatibility:
-	python3 pipeline/joern/prepare_parser_inputs.py --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --output-dir "$(PRIMEVUL_PARSER_INPUTS_FULL_COMPATIBILITY)" --parser-compatibility "$(PRIMEVUL_PARSER_COMPATIBILITY_FULL)" --check
-	rm -rf "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY).check"
-	python3 pipeline/joern/plan_parse_method_delta.py --baseline-results "$(PRIMEVUL_PARSE_METHOD_FULL_BASELINE)" --baseline-parser-inputs "$(PRIMEVUL_PARSER_INPUTS_BASE)" --updated-parser-inputs "$(PRIMEVUL_PARSER_INPUTS_FULL_COMPATIBILITY)" --output-dir "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY).check"
+check-primevul-prepare-parse-method-full-delta-compatibility:
+	rm -rf "$(PRIMEVUL_PARSER_INPUT_UPDATES_FULL_COMPATIBILITY).check" "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY).check"
+	python3 pipeline/joern/derive_parser_input_updates.py --base-parser-inputs "$(PRIMEVUL_PARSER_INPUTS_BASE)" --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --parser-compatibility "$(PRIMEVUL_PARSER_COMPATIBILITY_FULL)" --output-dir "$(PRIMEVUL_PARSER_INPUT_UPDATES_FULL_COMPATIBILITY).check"
+	cmp "$(PRIMEVUL_PARSER_INPUT_UPDATES_FULL_COMPATIBILITY)/parser_input_updates.jsonl" "$(PRIMEVUL_PARSER_INPUT_UPDATES_FULL_COMPATIBILITY).check/parser_input_updates.jsonl"
+	cmp "$(PRIMEVUL_PARSER_INPUT_UPDATES_FULL_COMPATIBILITY)/summary.json" "$(PRIMEVUL_PARSER_INPUT_UPDATES_FULL_COMPATIBILITY).check/summary.json"
+	cmp "$(PRIMEVUL_PARSER_INPUT_UPDATES_FULL_COMPATIBILITY)/_COMPLETE.json" "$(PRIMEVUL_PARSER_INPUT_UPDATES_FULL_COMPATIBILITY).check/_COMPLETE.json"
+	python3 pipeline/joern/plan_parse_method_delta.py --baseline-results "$(PRIMEVUL_PARSE_METHOD_FULL_BASELINE)" --baseline-parser-inputs "$(PRIMEVUL_PARSER_INPUTS_BASE)" --parser-input-updates "$(PRIMEVUL_PARSER_INPUT_UPDATES_FULL_COMPATIBILITY)" --output-dir "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY).check"
 	cmp "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY)/view_ids.txt" "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY).check/view_ids.txt"
 	cmp "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY)/delta_plan.jsonl" "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY).check/delta_plan.jsonl"
+	cmp "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY)/parser_input_views.jsonl" "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY).check/parser_input_views.jsonl"
 	cmp "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY)/summary.json" "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY).check/summary.json"
 	cmp "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY)/_COMPLETE.json" "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY).check/_COMPLETE.json"
-	rm -rf "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY).check"
-	@echo "PrimeVul full compatibility parser-input + delta-plan determinism: PASS"
+	rm -rf "$(PRIMEVUL_PARSER_INPUT_UPDATES_FULL_COMPATIBILITY).check" "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY).check"
+	@echo "PrimeVul full compatibility update + delta-plan determinism: PASS"
 
 primevul-parse-method-full-delta-compatibility:
-	bash -c 'set -euo pipefail; source config/toolchain.env; python3 pipeline/joern/run_parse_method.py --parser-inputs "$(PRIMEVUL_PARSER_INPUTS_FULL_COMPATIBILITY)" --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --joern-home "$$JOERN_HOME" --inventory-script pipeline/joern/inventory_methods.sc --output-dir "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_COMPATIBILITY)" --scratch-root $(JOERN_SCRATCH_ROOT)/primevul_parse_method_full_delta_compatibility_work --chunk-size "$(JOERN_PARSE_FULL_CHUNK_SIZE)" --workers "$(JOERN_PARSE_WORKERS)" --view-id-file "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY)/view_ids.txt" --parse-jvm-arg=$$JOERN_PARSE_JVM_ARGS --script-jvm-arg=$$JOERN_SCRIPT_JVM_ARGS'
+	bash -c 'set -euo pipefail; source config/toolchain.env; python3 pipeline/joern/run_parse_method.py --parser-inputs "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY)" --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --joern-home "$$JOERN_HOME" --inventory-script pipeline/joern/inventory_methods.sc --output-dir "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_COMPATIBILITY)" --scratch-root $(JOERN_SCRATCH_ROOT)/primevul_parse_method_full_delta_compatibility_work --chunk-size "$(JOERN_PARSE_FULL_CHUNK_SIZE)" --workers "$(JOERN_PARSE_WORKERS)" --view-id-file "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY)/view_ids.txt" --parse-jvm-arg=$$JOERN_PARSE_JVM_ARGS --script-jvm-arg=$$JOERN_SCRIPT_JVM_ARGS'
 
 check-primevul-parse-method-full-delta-compatibility:
 	rm -rf "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_COMPATIBILITY).check"
-	bash -c 'set -euo pipefail; source config/toolchain.env; python3 pipeline/joern/run_parse_method.py --parser-inputs "$(PRIMEVUL_PARSER_INPUTS_FULL_COMPATIBILITY)" --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --joern-home "$$JOERN_HOME" --inventory-script pipeline/joern/inventory_methods.sc --output-dir "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_COMPATIBILITY).check" --scratch-root $(JOERN_SCRATCH_ROOT)/primevul_parse_method_full_delta_compatibility_check_work --chunk-size "$(JOERN_PARSE_FULL_CHUNK_SIZE)" --workers "$(JOERN_PARSE_WORKERS)" --view-id-file "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY)/view_ids.txt" --parse-jvm-arg=$$JOERN_PARSE_JVM_ARGS --script-jvm-arg=$$JOERN_SCRIPT_JVM_ARGS'
+	bash -c 'set -euo pipefail; source config/toolchain.env; python3 pipeline/joern/run_parse_method.py --parser-inputs "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY)" --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --sample-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --joern-home "$$JOERN_HOME" --inventory-script pipeline/joern/inventory_methods.sc --output-dir "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_COMPATIBILITY).check" --scratch-root $(JOERN_SCRATCH_ROOT)/primevul_parse_method_full_delta_compatibility_check_work --chunk-size "$(JOERN_PARSE_FULL_CHUNK_SIZE)" --workers "$(JOERN_PARSE_WORKERS)" --view-id-file "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY)/view_ids.txt" --parse-jvm-arg=$$JOERN_PARSE_JVM_ARGS --script-jvm-arg=$$JOERN_SCRIPT_JVM_ARGS'
 	cmp "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_COMPATIBILITY)/sample_parse_method_results.jsonl" "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_COMPATIBILITY).check/sample_parse_method_results.jsonl"
 	cmp "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_COMPATIBILITY)/summary.json" "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_COMPATIBILITY).check/summary.json"
 	cmp "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_COMPATIBILITY)/_COMPLETE.json" "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_COMPATIBILITY).check/_COMPLETE.json"

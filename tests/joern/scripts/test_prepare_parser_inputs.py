@@ -47,34 +47,6 @@ class PrepareParserInputsTests(unittest.TestCase):
         attempts = MODULE.parse_attempts("v", "cpp", "heuristic")
         self.assertEqual([row["language"] for row in attempts], ["cpp", "c"])
 
-
-    def test_parser_compatibility_constraints_are_selected_from_discovered_artifact(self) -> None:
-        profile = {
-            "definitions": [
-                {"token": "IN", "define": "IN"},
-                {"token": "OUT", "define": "OUT"},
-                {"token": "__always_inline", "define": "__always_inline=inline"},
-            ]
-        }
-        source = b"void f(IN int *x, OUT int *y); static __always_inline int g(void);\n"
-        required, blocked = MODULE.parser_compatibility_define_constraints(source, profile)
-        self.assertEqual(required, ["IN", "OUT", "__always_inline=inline"])
-        self.assertEqual(blocked, [])
-
-    def test_parser_compatibility_define_does_not_override_source_lifecycle(self) -> None:
-        profile = {"definitions": [{"token": "IN", "define": "IN"}]}
-        source = b"#define IN const\nvoid f(IN int *x);\n"
-        required, blocked = MODULE.parser_compatibility_define_constraints(source, profile)
-        self.assertEqual(required, [])
-        self.assertEqual(blocked, ["IN"])
-
-    def test_parser_compatibility_lifecycle_is_recorded_as_blocked(self) -> None:
-        profile = {"definitions": [{"token": "IN", "define": "IN"}]}
-        source = b"#undef IN\n#define IN const\nvoid f(IN int *x);\n"
-        required, blocked = MODULE.parser_compatibility_define_constraints(source, profile)
-        self.assertEqual(required, [])
-        self.assertEqual(blocked, ["IN"])
-
     def test_deferred_view_is_explicit_coverage_exclusion(self) -> None:
         row = {
             "view_id": "v3",
