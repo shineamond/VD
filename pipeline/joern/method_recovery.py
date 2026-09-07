@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable
 
-RECOVERY_POLICY = {"name": "target_method_recovery", "version": 1}
+RECOVERY_POLICY = {"name": "target_method_recovery", "version": 2}
 
 
 @dataclass(frozen=True)
@@ -64,7 +64,12 @@ def _resolved(sample_id: str, evidence: TargetEvidence, method: dict[str, Any], 
     }
 
 
-def recover_method(evidence: TargetEvidence, methods: Iterable[dict[str, Any]], filename: str) -> dict[str, Any]:
+def recover_method(
+    evidence: TargetEvidence,
+    methods: Iterable[dict[str, Any]],
+    filename: str,
+    canonical_snippet_span: tuple[int, int] | None = None,
+) -> dict[str, Any]:
     rows = usable_methods(methods, filename)
     if evidence.source_mode == "full_file":
         assert evidence.target_line_start is not None and evidence.target_line_end is not None
@@ -99,19 +104,44 @@ def recover_method(evidence: TargetEvidence, methods: Iterable[dict[str, Any]], 
             "method": None,
         }
 
-    outermost = [
+    if canonical_snippet_span is None:
+        raise ValueError(f"canonical-snippet sample {evidence.sample_id} lacks physical snippet span")
+    snippet_start, snippet_end = canonical_snippet_span
+    if snippet_start < 1 or snippet_end < snippet_start:
+        raise ValueError(f"invalid canonical-snippet span for {evidence.sample_id}")
+    candidates = [
         row for row in rows
-        if all(row["line_start"] <= other["line_start"] and row["line_end"] >= other["line_end"] for other in rows)
+        if row["line_start"] <= snippet_start and row["line_end"] >= snippet_end
     ]
-    if len(outermost) == 1:
-        return _resolved(evidence.sample_id, evidence, outermost[0], len(rows))
+    if not candidates:
+        return {
+            "sample_id": evidence.sample_id,
+            "terminal_status": "target_method_missing",
+            "recovery_policy": RECOVERY_POLICY,
+            "evidence_kind": "sample_specific_canonical_snippet_physical_extent",
+            "target_line_start": snippet_start,
+            "target_line_end": snippet_end,
+            "candidate_count": 0,
+            "method": None,
+        }
+    width = min(row["line_end"] - row["line_start"] for row in candidates)
+    tightest = [row for row in candidates if row["line_end"] - row["line_start"] == width]
+    snippet_evidence = TargetEvidence(
+        evidence.sample_id,
+        evidence.source_mode,
+        snippet_start,
+        snippet_end,
+        "sample_specific_canonical_snippet_physical_extent",
+    )
+    if len(tightest) == 1:
+        return _resolved(evidence.sample_id, snippet_evidence, tightest[0], len(candidates))
     return {
         "sample_id": evidence.sample_id,
-        "terminal_status": "target_method_missing" if not rows else "target_method_ambiguous",
+        "terminal_status": "target_method_ambiguous",
         "recovery_policy": RECOVERY_POLICY,
-        "evidence_kind": evidence.evidence_kind,
-        "target_line_start": None,
-        "target_line_end": None,
-        "candidate_count": len(rows),
+        "evidence_kind": snippet_evidence.evidence_kind,
+        "target_line_start": snippet_start,
+        "target_line_end": snippet_end,
+        "candidate_count": len(tightest),
         "method": None,
     }

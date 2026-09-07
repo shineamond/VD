@@ -4,6 +4,7 @@ import importlib.util
 import json
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -21,7 +22,7 @@ class DiscoverParserCompatibilityTests(unittest.TestCase):
         self.policy = {
             "candidate_classes": [
                 {"name": "leading_parameter_annotation", "replacement_candidates": [""]},
-                {"name": "double_underscore_function_decorator", "replacement_candidates": ["inline", ""]},
+                {"name": "double_underscore_function_decorator", "replacement_candidates": ["", "inline"]},
             ],
             "max_candidates_per_view": 12,
         }
@@ -33,12 +34,26 @@ class DiscoverParserCompatibilityTests(unittest.TestCase):
         self.assertEqual([c["token"] for c in candidates], ["IN", "OUT"])
         self.assertTrue(all(c["replacement_candidates"] == [""] for c in candidates))
 
+    def test_leading_parameter_annotation_rejects_type_macro_with_one_declarator(self) -> None:
+        self.assertIsNone(m.leading_parameter_annotation_token("  NCURSES_COLOR_T *color,"))
+        self.assertIsNone(m.leading_parameter_annotation_token("  OPJ_BOOL isEncoder, OPJ_SIZE_T size,"))
+
+    def test_leading_parameter_annotation_accepts_annotation_plus_type_and_name(self) -> None:
+        self.assertEqual(
+            m.leading_parameter_annotation_token("  OMX_IN OMX_PTR configData),"),
+            "OMX_IN",
+        )
+        self.assertEqual(
+            m.leading_parameter_annotation_token("  UNUSED const char *name,"),
+            "UNUSED",
+        )
+
     def test_mines_double_underscore_function_decorator(self) -> None:
         source = b"static __custom_inline void f(void)\n{\n}\n"
         contexts = {"s": {"snippet_match_start_line": 1, "snippet_match_end_line": 3}}
         candidates = m.mine_candidates(source, ["s"], contexts, self.policy)
         self.assertEqual(candidates[0]["token"], "__custom_inline")
-        self.assertEqual(candidates[0]["replacement_candidates"], ["inline", ""])
+        self.assertEqual(candidates[0]["replacement_candidates"], ["", "inline"])
 
     def test_baseline_failures_select_only_nonresolved_samples(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -66,7 +81,188 @@ class DiscoverParserCompatibilityTests(unittest.TestCase):
             {"already_resolved", "missing_target", "parse_failed"},
         )
 
-    def test_batched_discovery_evaluates_same_round_across_views_together(self) -> None:
+    def test_define_preamble_uses_physical_lines_without_line_directive(self) -> None:
+        preamble = m.define_preamble(["__always_inline=inline", "IN"])
+        self.assertEqual(
+            preamble,
+            b"#define IN\n#define __always_inline inline\n",
+        )
+        self.assertNotIn(b"#line", preamble)
+        self.assertEqual(preamble.count(b"\n"), 2)
+
+    def test_preamble_batch_probe_keeps_hypotheses_per_file_and_cli_empty(self) -> None:
+        rows_by_id = {
+            "v1": {
+                "view_id": "v1",
+                "terminal_status": "parser_ready",
+                "selected_sample_ids": ["s1"],
+                "parse_attempts": [{"attempt_index": 0, "language": "c", "scratch_filename": "v1.c"}],
+            },
+            "v2": {
+                "view_id": "v2",
+                "terminal_status": "parser_ready",
+                "selected_sample_ids": ["s2"],
+                "parse_attempts": [{"attempt_index": 0, "language": "c", "scratch_filename": "v2.c"}],
+            },
+        }
+
+        def fake_grouped_parse_views(rows, *args, **kwargs):
+            self.assertTrue(all(not r["parse_attempts"][0].get("frontend_defines") for r in rows))
+            self.assertEqual(kwargs["source_prefixes"]["v1"], b"#define IN\n")
+            self.assertEqual(kwargs["source_prefixes"]["v2"], b"#define OUT\n")
+            self.assertEqual(kwargs["recovery_line_offsets"], {"v1": 1, "v2": 1})
+            results = [
+                {
+                    "view_id": row["view_id"],
+                    "sample_id": row["selected_sample_ids"][0],
+                    "terminal_status": "target_method_resolved",
+                }
+                for row in rows
+            ]
+            execution = {"parse_chunks": 1, "parse_success_chunks": 1, "inventory_runs": 1}
+            return results, execution, [{
+                "chunk_id": "c",
+                "frontend_defines": [],
+                "view_ids": [row["view_id"] for row in rows],
+            }]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with mock.patch.object(m, "grouped_parse_views", side_effect=fake_grouped_parse_views):
+                viable, execution, chunks = m.preamble_batch_probe(
+                    hypotheses={"v1": ["IN"], "v2": ["OUT"]},
+                    rows_by_id=rows_by_id,
+                    contexts={},
+                    materialized_dir=root,
+                    joern_home=root,
+                    inventory_script=root / "inventory.sc",
+                    run_dir=root / "run",
+                    parse_jvm_args=[],
+                    script_jvm_args=[],
+                    chunk_size=10000,
+                )
+
+        self.assertEqual(execution["parse_chunks"], 1)
+        self.assertEqual(execution["distinct_preamble_hypotheses"], 2)
+        self.assertEqual(viable, {"v1": True, "v2": True})
+        self.assertEqual(chunks[0]["probe_mode"], "per_file_define_preamble")
+
+    def test_exact_cli_probe_separates_distinct_hypotheses(self) -> None:
+        rows_by_id = {
+            view_id: {
+                "view_id": view_id,
+                "terminal_status": "parser_ready",
+                "selected_sample_ids": [sample_id],
+                "parse_attempts": [{"attempt_index": 0, "language": "c", "scratch_filename": f"{view_id}.c"}],
+            }
+            for view_id, sample_id in (("v1", "s1"), ("v2", "s2"))
+        }
+        seen: list[tuple[str, ...]] = []
+
+        def fake_grouped_parse_views(rows, *args, **kwargs):
+            define_set = tuple(rows[0]["parse_attempts"][0].get("frontend_defines", []))
+            seen.append(define_set)
+            results = [{
+                "view_id": row["view_id"],
+                "sample_id": row["selected_sample_ids"][0],
+                "terminal_status": "target_method_resolved",
+            } for row in rows]
+            return results, {"parse_chunks": 1, "parse_success_chunks": 1, "inventory_runs": 1}, [{
+                "chunk_id": "c",
+                "frontend_defines": list(define_set),
+                "view_ids": [row["view_id"] for row in rows],
+            }]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with mock.patch.object(m, "grouped_parse_views", side_effect=fake_grouped_parse_views):
+                viable, execution, chunks = m.exact_cli_probe(
+                    hypotheses={"v1": ["IN"], "v2": ["OUT"]},
+                    rows_by_id=rows_by_id,
+                    contexts={},
+                    materialized_dir=root,
+                    joern_home=root,
+                    inventory_script=root / "inventory.sc",
+                    run_dir=root / "run",
+                    parse_jvm_args=[],
+                    script_jvm_args=[],
+                    chunk_size=10000,
+                )
+
+        self.assertEqual(seen, [("IN",), ("OUT",)])
+        self.assertEqual(execution["exact_hypothesis_groups"], 2)
+        self.assertEqual(viable, {"v1": True, "v2": True})
+        self.assertTrue(all(c["probe_mode"] == "exact_cli_confirmation" for c in chunks))
+
+    def test_exact_cli_probe_workers_two_preserves_group_order(self) -> None:
+        rows_by_id = {
+            view_id: {
+                "view_id": view_id,
+                "terminal_status": "parser_ready",
+                "selected_sample_ids": [sample_id],
+                "parse_attempts": [{
+                    "attempt_index": 0,
+                    "language": "c",
+                    "scratch_filename": f"{view_id}.c",
+                }],
+            }
+            for view_id, sample_id in (("v1", "s1"), ("v2", "s2"))
+        }
+        barrier = threading.Barrier(2)
+        thread_names: set[str] = set()
+
+        def fake_grouped_parse_views(rows, *args, **kwargs):
+            self.assertEqual(kwargs.get("workers"), 1)
+            thread_names.add(threading.current_thread().name)
+            barrier.wait(timeout=2)
+            define_set = tuple(
+                rows[0]["parse_attempts"][0].get("frontend_defines", [])
+            )
+            results = [{
+                "view_id": row["view_id"],
+                "sample_id": row["selected_sample_ids"][0],
+                "terminal_status": "target_method_resolved",
+            } for row in rows]
+            return (
+                results,
+                {"parse_chunks": 1, "parse_success_chunks": 1, "inventory_runs": 1},
+                [{
+                    "chunk_id": "c",
+                    "frontend_defines": list(define_set),
+                    "view_ids": [row["view_id"] for row in rows],
+                }],
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with mock.patch.object(
+                m,
+                "grouped_parse_views",
+                side_effect=fake_grouped_parse_views,
+            ):
+                viable, execution, chunks = m.exact_cli_probe(
+                    hypotheses={"v1": ["IN"], "v2": ["OUT"]},
+                    rows_by_id=rows_by_id,
+                    contexts={},
+                    materialized_dir=root,
+                    joern_home=root,
+                    inventory_script=root / "inventory.sc",
+                    run_dir=root / "run",
+                    parse_jvm_args=[],
+                    script_jvm_args=[],
+                    chunk_size=10000,
+                    workers=2,
+                )
+
+        self.assertEqual(len(thread_names), 2)
+        self.assertEqual(execution["exact_hypothesis_groups"], 2)
+        self.assertEqual(viable, {"v1": True, "v2": True})
+        self.assertEqual(
+            [tuple(chunk["hypothesis_defines"]) for chunk in chunks],
+            [("IN",), ("OUT",)],
+        )
+
+    def test_batched_discovery_requires_exact_cli_confirmation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for view_id in ("v1", "v2"):
@@ -86,13 +282,26 @@ class DiscoverParserCompatibilityTests(unittest.TestCase):
                 "s2": {"snippet_match_start_line": 1, "snippet_match_end_line": 5},
             }
 
-            def fake_batch_probe(**kwargs):
+            def fake_search(**kwargs):
                 hypotheses = kwargs["hypotheses"]
-                viable = {view_id: bool(defines) for view_id, defines in hypotheses.items()}
-                execution = {"parse_chunks": 1, "parse_success_chunks": 1, "inventory_runs": 1}
-                return viable, execution, [{"chunk_id": "c", "view_ids": sorted(hypotheses)}]
+                return (
+                    {view_id: bool(defines) for view_id, defines in hypotheses.items()},
+                    {"parse_chunks": 1, "parse_success_chunks": 1, "inventory_runs": 1},
+                    [{"chunk_id": "search", "view_ids": sorted(hypotheses)}],
+                )
 
-            with mock.patch.object(m, "batch_probe", side_effect=fake_batch_probe) as probe_mock:
+            def fake_confirmation(**kwargs):
+                hypotheses = kwargs["hypotheses"]
+                return (
+                    {view_id: view_id == "v1" for view_id in hypotheses},
+                    {"parse_chunks": 1, "parse_success_chunks": 1, "inventory_runs": 1},
+                    [{"chunk_id": "confirm", "view_ids": sorted(hypotheses)}],
+                )
+
+            with (
+                mock.patch.object(m, "preamble_batch_probe", side_effect=fake_search) as search_mock,
+                mock.patch.object(m, "exact_cli_probe", side_effect=fake_confirmation) as confirm_mock,
+            ):
                 discovered, execution, _ = m.discover_rows_batched(
                     rows=rows,
                     failures=failures,
@@ -107,11 +316,17 @@ class DiscoverParserCompatibilityTests(unittest.TestCase):
                     chunk_size=10000,
                 )
 
-        self.assertEqual(probe_mock.call_count, 1)
-        self.assertEqual(execution["probe_rounds"], 2)
-        self.assertEqual(execution["parse_chunks"], 1)
-        self.assertTrue(all(row["required_defines"] == ["IN"] for row in discovered))
-        self.assertTrue(all(row["probe_count"] == 1 for row in discovered))
+        by_view = {row["view_id"]: row for row in discovered}
+        self.assertEqual(search_mock.call_count, 1)
+        self.assertEqual(confirm_mock.call_count, 1)
+        self.assertEqual(execution["search_parse_chunks"], 1)
+        self.assertEqual(execution["confirmation_parse_chunks"], 1)
+        self.assertEqual(by_view["v1"]["status"], "resolved_with_discovery")
+        self.assertEqual(by_view["v1"]["exact_cli_confirmation"], "passed")
+        self.assertEqual(by_view["v2"]["status"], "unresolved_candidates_failed")
+        self.assertEqual(by_view["v2"]["exact_cli_confirmation"], "failed")
+        self.assertEqual(by_view["v1"]["probe_count"], 2)
+        self.assertEqual(by_view["v2"]["probe_count"], 2)
 
 
 if __name__ == "__main__":

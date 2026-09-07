@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -30,7 +31,7 @@ except ModuleNotFoundError:
     from pipeline.macro.artifact_io import iter_jsonl, sha256_file
 
 
-RUNNER = {"name": "joern_parse_method_runner", "version": 4}
+RUNNER = {"name": "joern_parse_method_runner", "version": 5}
 SCHEMA_VERSION = 2
 EXECUTION_POLICY = {"name": "compatible_define_union_chunking", "version": 2}
 
@@ -254,6 +255,7 @@ def materialize_chunk_sources(
     tasks: list[dict[str, Any]],
     materialized_dir: Path,
     source_dir: Path,
+    source_prefixes: dict[str, bytes] | None = None,
 ) -> None:
     source_dir.mkdir(parents=True)
     seen_filenames: set[str] = set()
@@ -269,9 +271,13 @@ def materialize_chunk_sources(
         if sha256_file(source) != expected_sha:
             raise ValueError(f"emitted SHA mismatch for {row['view_id']}")
         scratch_file = source_dir / scratch_filename
-        shutil.copyfile(source, scratch_file)
-        if sha256_file(scratch_file) != expected_sha:
-            raise ValueError(f"scratch copy SHA mismatch for {row['view_id']}")
+        prefix = (source_prefixes or {}).get(row["view_id"], b"")
+        if prefix:
+            scratch_file.write_bytes(prefix + source.read_bytes())
+        else:
+            shutil.copyfile(source, scratch_file)
+            if sha256_file(scratch_file) != expected_sha:
+                raise ValueError(f"scratch copy SHA mismatch for {row['view_id']}")
 
 
 def run_parse_attempt(
@@ -344,20 +350,96 @@ def load_method_inventory(
     return list(iter_jsonl(inventory_path))
 
 
+def physical_code_span(source_bytes: bytes) -> tuple[int, int]:
+    text = source_bytes.decode("utf-8", errors="replace")
+    visible: list[str] = []
+    index = 0
+    state = "code"
+    while index < len(text):
+        char = text[index]
+        nxt = text[index + 1] if index + 1 < len(text) else ""
+        if state == "line_comment":
+            if char == "\n":
+                visible.append("\n")
+                state = "code"
+            else:
+                visible.append(" ")
+            index += 1
+            continue
+        if state == "block_comment":
+            if char == "*" and nxt == "/":
+                visible.extend((" ", " "))
+                index += 2
+                state = "code"
+                continue
+            visible.append("\n" if char == "\n" else " ")
+            index += 1
+            continue
+        if state in {"string", "char"}:
+            visible.append(char)
+            if char == "\\" and index + 1 < len(text):
+                visible.append(text[index + 1])
+                index += 2
+                continue
+            if (state == "string" and char == '"') or (state == "char" and char == "'"):
+                state = "code"
+            index += 1
+            continue
+        if char == "/" and nxt == "/":
+            visible.extend((" ", " "))
+            index += 2
+            state = "line_comment"
+            continue
+        if char == "/" and nxt == "*":
+            visible.extend((" ", " "))
+            index += 2
+            state = "block_comment"
+            continue
+        visible.append(char)
+        if char == '"':
+            state = "string"
+        elif char == "'":
+            state = "char"
+        index += 1
+
+    lines = "".join(visible).split("\n")
+    code_lines = [index + 1 for index, line in enumerate(lines) if line.strip()]
+    if not code_lines:
+        raise ValueError("canonical snippet has no physical code line")
+    return code_lines[0], code_lines[-1]
+
+
 def recover_selected_samples(
     sample_ids: list[str],
     contexts: dict[str, dict[str, Any]],
     methods: list[dict[str, Any]],
     scratch_filename: str,
+    line_offset: int = 0,
+    canonical_snippet_span: tuple[int, int] | None = None,
 ) -> list[dict[str, Any]]:
-    return [
-        recover_method(
-            target_evidence(contexts[sample_id]),
-            methods,
-            scratch_filename,
+    recovered: list[dict[str, Any]] = []
+    for sample_id in sample_ids:
+        context = contexts[sample_id]
+        if line_offset:
+            context = dict(context)
+            if context.get("source_mode") == "full_file":
+                context["snippet_match_start_line"] += line_offset
+                context["snippet_match_end_line"] += line_offset
+        snippet_span = canonical_snippet_span
+        if snippet_span is not None and line_offset:
+            snippet_span = (
+                snippet_span[0] + line_offset,
+                snippet_span[1] + line_offset,
+            )
+        recovered.append(
+            recover_method(
+                target_evidence(context),
+                methods,
+                scratch_filename,
+                canonical_snippet_span=snippet_span,
+            )
         )
-        for sample_id in sample_ids
-    ]
+    return recovered
 
 
 def attach_attempt_result(
@@ -429,6 +511,115 @@ def finalize_exhausted_state(state: dict[str, Any]) -> None:
     state["done"] = True
 
 
+def execute_packed_chunk(
+    *,
+    packed: dict[str, Any],
+    attempt_index: int,
+    language: str,
+    chunk_index: int,
+    contexts: dict[str, dict[str, Any]],
+    materialized_dir: Path,
+    joern_home: Path,
+    inventory_script: Path,
+    run_dir: Path,
+    parse_jvm_args: list[str],
+    script_jvm_args: list[str],
+    source_prefixes: dict[str, bytes] | None,
+    recovery_line_offsets: dict[str, int] | None,
+) -> dict[str, Any]:
+    chunk_tasks = packed["tasks"]
+    defines_tuple = tuple(packed["frontend_defines"])
+    blocked_tuple = tuple(packed["blocked_frontend_defines"])
+    define_hash = hashlib.sha256("\0".join(defines_tuple).encode()).hexdigest()[:10]
+    chunk_id = f"wave_{attempt_index:02d}_{language}_{define_hash}_{chunk_index:05d}"
+    work_dir = run_dir / "chunks" / chunk_id
+    source_dir = work_dir / "src"
+    work_dir.mkdir(parents=True)
+    materialize_chunk_sources(
+        chunk_tasks,
+        materialized_dir,
+        source_dir,
+        source_prefixes=source_prefixes,
+    )
+    env = attempt_environment(work_dir)
+    cpg_path = work_dir / "cpg.bin"
+    parse_ok = run_parse_attempt(
+        joern_home=joern_home,
+        parse_jvm_args=parse_jvm_args,
+        source_dir=source_dir,
+        cpg_path=cpg_path,
+        work_dir=work_dir,
+        env=env,
+        log_path=work_dir / "parse.log",
+        frontend_defines=list(defines_tuple),
+    )
+    chunk_record = {
+        "chunk_id": chunk_id,
+        "attempt_index": attempt_index,
+        "language": language,
+        "frontend_defines": list(defines_tuple),
+        "blocked_frontend_defines": list(blocked_tuple),
+        "view_ids": [task["row"]["view_id"] for task in chunk_tasks],
+        "parse_ok": parse_ok,
+    }
+    if not parse_ok:
+        return {
+            "chunk_record": chunk_record,
+            "parse_ok": False,
+            "inventory_run": False,
+            "observations": [],
+        }
+
+    methods = load_method_inventory(
+        joern_home=joern_home,
+        script_jvm_args=script_jvm_args,
+        inventory_script=inventory_script,
+        cpg_path=cpg_path,
+        work_dir=work_dir,
+        env=env,
+        log_path=work_dir / "inventory.log",
+        chunk_id=chunk_id,
+    )
+    observations: list[dict[str, Any]] = []
+    for task in chunk_tasks:
+        row = task["row"]
+        attempt = task["attempt"]
+        sample_ids = list(row.get("selected_sample_ids", []))
+        canonical_span = None
+        if row.get("source_mode") == "canonical_snippet":
+            canonical_span = physical_code_span(
+                safe_source(
+                    materialized_dir,
+                    row["emitted_source"]["path"],
+                ).read_bytes()
+            )
+        recovered = recover_selected_samples(
+            sample_ids,
+            contexts,
+            methods,
+            attempt["scratch_filename"],
+            line_offset=(recovery_line_offsets or {}).get(row["view_id"], 0),
+            canonical_snippet_span=canonical_span,
+        )
+        resolved_count = sum(
+            result["terminal_status"] == "target_method_resolved"
+            for result in recovered
+        )
+        observations.append({
+            "view_id": row["view_id"],
+            "attempt": attempt,
+            "recovered": recovered,
+            "resolved_count": resolved_count,
+            "selected_sample_count": len(recovered),
+        })
+    return {
+        "chunk_record": chunk_record,
+        "parse_ok": True,
+        "inventory_run": True,
+        "observations": observations,
+    }
+
+
 def grouped_parse_views(
     rows: list[dict[str, Any]],
     contexts: dict[str, dict[str, Any]],
@@ -439,6 +630,10 @@ def grouped_parse_views(
     parse_jvm_args: list[str],
     script_jvm_args: list[str],
     chunk_size: int,
+    source_prefixes: dict[str, bytes] | None = None,
+    recovery_line_offsets: dict[str, int] | None = None,
+    exhaustive_non_hard_frontends: bool = False,
+    workers: int = 1,
 ) -> tuple[list[dict[str, Any]], dict[str, Any], list[dict[str, Any]]]:
     states: dict[str, dict[str, Any]] = {}
     results: list[dict[str, Any]] = []
@@ -484,41 +679,45 @@ def grouped_parse_views(
         for group_key in sorted(groups):
             attempt_index, language = group_key
             packed_chunks = compatible_define_chunks(groups[group_key], chunk_size)
-            for chunk_index, packed in enumerate(packed_chunks):
-                chunk_tasks = packed["tasks"]
-                defines_tuple = tuple(packed["frontend_defines"])
-                blocked_tuple = tuple(packed["blocked_frontend_defines"])
-                define_hash = hashlib.sha256("\0".join(defines_tuple).encode()).hexdigest()[:10]
-                chunk_id = f"wave_{attempt_index:02d}_{language}_{define_hash}_{chunk_index:05d}"
-                work_dir = run_dir / "chunks" / chunk_id
-                source_dir = work_dir / "src"
-                work_dir.mkdir(parents=True)
-                materialize_chunk_sources(chunk_tasks, materialized_dir, source_dir)
-                env = attempt_environment(work_dir)
-                cpg_path = work_dir / "cpg.bin"
-                parse_ok = run_parse_attempt(
-                    joern_home=joern_home,
-                    parse_jvm_args=parse_jvm_args,
-                    source_dir=source_dir,
-                    cpg_path=cpg_path,
-                    work_dir=work_dir,
-                    env=env,
-                    log_path=work_dir / "parse.log",
-                    frontend_defines=list(defines_tuple),
-                )
-                parse_chunks += 1
-                chunk_record = {
-                    "chunk_id": chunk_id,
+            chunk_args = [
+                {
+                    "packed": packed,
                     "attempt_index": attempt_index,
                     "language": language,
-                    "frontend_defines": list(defines_tuple),
-                    "blocked_frontend_defines": list(blocked_tuple),
-                    "view_ids": [task["row"]["view_id"] for task in chunk_tasks],
-                    "parse_ok": parse_ok,
+                    "chunk_index": chunk_index,
+                    "contexts": contexts,
+                    "materialized_dir": materialized_dir,
+                    "joern_home": joern_home,
+                    "inventory_script": inventory_script,
+                    "run_dir": run_dir,
+                    "parse_jvm_args": parse_jvm_args,
+                    "script_jvm_args": script_jvm_args,
+                    "source_prefixes": source_prefixes,
+                    "recovery_line_offsets": recovery_line_offsets,
                 }
-                chunks_manifest.append(chunk_record)
+                for chunk_index, packed in enumerate(packed_chunks)
+            ]
+            if workers == 1 or len(chunk_args) <= 1:
+                chunk_results = [
+                    execute_packed_chunk(**kwargs)
+                    for kwargs in chunk_args
+                ]
+            else:
+                with ThreadPoolExecutor(
+                    max_workers=min(workers, len(chunk_args))
+                ) as executor:
+                    futures = [
+                        executor.submit(execute_packed_chunk, **kwargs)
+                        for kwargs in chunk_args
+                    ]
+                    chunk_results = [future.result() for future in futures]
 
-                if not parse_ok:
+            for packed, chunk_result in zip(packed_chunks, chunk_results):
+                chunk_tasks = packed["tasks"]
+                chunks_manifest.append(chunk_result["chunk_record"])
+                parse_chunks += 1
+
+                if not chunk_result["parse_ok"]:
                     for task in chunk_tasks:
                         attempt = task["attempt"]
                         state = task["state"]
@@ -535,33 +734,21 @@ def grouped_parse_views(
                     continue
 
                 parse_success_chunks += 1
-                methods = load_method_inventory(
-                    joern_home=joern_home,
-                    script_jvm_args=script_jvm_args,
-                    inventory_script=inventory_script,
-                    cpg_path=cpg_path,
-                    work_dir=work_dir,
-                    env=env,
-                    log_path=work_dir / "inventory.log",
-                    chunk_id=chunk_id,
-                )
-                inventory_runs += 1
+                inventory_runs += int(chunk_result["inventory_run"])
+                observations_by_view = {
+                    observation["view_id"]: observation
+                    for observation in chunk_result["observations"]
+                }
                 for task in chunk_tasks:
                     row = task["row"]
                     attempt = task["attempt"]
                     state = task["state"]
-                    sample_ids = list(row.get("selected_sample_ids", []))
-                    recovered = recover_selected_samples(
-                        sample_ids,
-                        contexts,
-                        methods,
-                        attempt["scratch_filename"],
+                    observation = observations_by_view[row["view_id"]]
+                    recovered = observation["recovered"]
+                    resolved_count = observation["resolved_count"]
+                    target_viable = (
+                        resolved_count == observation["selected_sample_count"]
                     )
-                    resolved_count = sum(
-                        result["terminal_status"] == "target_method_resolved"
-                        for result in recovered
-                    )
-                    target_viable = resolved_count == len(recovered)
                     log = {
                         "attempt_index": attempt_index,
                         "language": language,
@@ -571,7 +758,7 @@ def grouped_parse_views(
                             else "parse_succeeded_target_incomplete"
                         ),
                         "resolved_target_samples": resolved_count,
-                        "selected_sample_count": len(recovered),
+                        "selected_sample_count": observation["selected_sample_count"],
                     }
                     required_defines = list(attempt.get("frontend_defines", []))
                     if required_defines:
@@ -579,8 +766,18 @@ def grouped_parse_views(
                     state["attempts_log"].append(log)
                     state["successful_attempts"].append((attempt, recovered))
                     state["next_attempt"] += 1
-                    fallback_allowed = row.get("frontend_resolution", {}).get("resolution") != "hard"
-                    if target_viable or not fallback_allowed:
+                    fallback_allowed = (
+                        row.get("frontend_resolution", {}).get("resolution")
+                        != "hard"
+                    )
+                    should_stop = (
+                        not fallback_allowed
+                        or (
+                            target_viable
+                            and not exhaustive_non_hard_frontends
+                        )
+                    )
+                    if should_stop:
                         state["results"] = attach_attempt_result(
                             recovered,
                             view_id=row["view_id"],
@@ -601,60 +798,9 @@ def grouped_parse_views(
         "parse_chunks": parse_chunks,
         "parse_success_chunks": parse_success_chunks,
         "inventory_runs": inventory_runs,
+        "exhaustive_non_hard_frontends": exhaustive_non_hard_frontends,
     }
     return results, execution, chunks_manifest
-
-def load_parse_result_rows(results_dir: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    summary_path = results_dir / "summary.json"
-    results_path = results_dir / "sample_parse_method_results.jsonl"
-    if not summary_path.is_file() or not results_path.is_file():
-        raise ValueError(f"parse artifact incomplete: {results_dir}")
-    summary = json.loads(summary_path.read_text())
-    rows = [json.loads(line) for line in results_path.read_text().splitlines() if line.strip()]
-    return rows, summary
-
-
-def failed_view_ids_from_results(rows: list[dict[str, Any]]) -> set[str]:
-    return {
-        row["view_id"]
-        for row in rows
-        if row.get("terminal_status") != "target_method_resolved"
-    }
-
-
-def compatibility_affected_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [
-        row
-        for row in rows
-        if any(attempt.get("frontend_defines") for attempt in row.get("parse_attempts", []))
-    ]
-
-
-def merge_baseline_retry_results(
-    baseline_rows: list[dict[str, Any]],
-    retry_rows: list[dict[str, Any]],
-) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    retry_by_key = {(row["view_id"], row["sample_id"]): row for row in retry_rows}
-    merged: list[dict[str, Any]] = []
-    reused_resolved = 0
-    replaced_incomplete = 0
-    for baseline in baseline_rows:
-        key = (baseline["view_id"], baseline["sample_id"])
-        if baseline.get("terminal_status") == "target_method_resolved":
-            merged.append(baseline)
-            reused_resolved += 1
-            continue
-        retry = retry_by_key.get(key)
-        if retry is None:
-            merged.append(baseline)
-        else:
-            merged.append(retry)
-            replaced_incomplete += 1
-    return merged, {
-        "baseline_resolved_samples_reused": reused_resolved,
-        "baseline_incomplete_samples_retried": replaced_incomplete,
-    }
-
 
 def write_artifact(
     rows: list[dict[str, Any]],
@@ -664,7 +810,6 @@ def write_artifact(
     selection_mode: str,
     dataset: str,
     execution: dict[str, Any],
-    merge_stats: dict[str, int] | None = None,
 ) -> None:
     if output_dir.exists():
         raise FileExistsError(output_dir)
@@ -698,6 +843,7 @@ def write_artifact(
             "selected_view_count": len(view_ids),
             "execution_policy": execution["policy"],
             "chunk_size": execution["chunk_size"],
+            "exhaustive_non_hard_frontends": execution["exhaustive_non_hard_frontends"],
         },
         "inputs": inputs,
         "counts": {
@@ -706,7 +852,6 @@ def write_artifact(
             "parse_chunks": execution["parse_chunks"],
             "parse_success_chunks": execution["parse_success_chunks"],
             "inventory_runs": execution["inventory_runs"],
-            **(merge_stats or {}),
         },
         "artifacts": {
             "sample_parse_method_results.jsonl": {
@@ -715,7 +860,7 @@ def write_artifact(
             }
         },
     }
-    if selection_mode == "representative_view_ids":
+    if selection_mode in {"representative_view_ids", "explicit_view_ids"}:
         summary["scope"]["view_ids"] = sorted(view_ids)
     summary_bytes = pretty_json_bytes(summary)
     (staging / "summary.json").write_bytes(summary_bytes)
@@ -740,10 +885,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--scratch-root", type=Path, required=True)
     parser.add_argument("--chunk-size", type=int, default=64)
+    parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--view-id", action="append", default=[])
     parser.add_argument("--view-id-file", type=Path)
     parser.add_argument("--all-parser-ready-views", action="store_true")
-    parser.add_argument("--baseline-results-dir", type=Path)
+    parser.add_argument("--representative-selection", action="store_true")
+    parser.add_argument("--exhaustive-non-hard-frontends", action="store_true")
     parser.add_argument("--parse-jvm-arg", action="append", default=[])
     parser.add_argument("--script-jvm-arg", action="append", default=[])
     return parser.parse_args()
@@ -758,9 +905,12 @@ def selected_view_ids(args: argparse.Namespace) -> set[str]:
             for line in args.view_id_file.read_text().splitlines()
             if line.strip() and not line.lstrip().startswith("#")
         )
-    modes = int(bool(args.all_parser_ready_views)) + int(bool(view_ids)) + int(args.baseline_results_dir is not None)
+    explicit_selection = bool(args.view_id) or args.view_id_file is not None
+    modes = int(bool(args.all_parser_ready_views)) + int(explicit_selection)
     if modes != 1:
-        raise ValueError("choose exactly one of --all-parser-ready-views, --baseline-results-dir, or --view-id/--view-id-file")
+        raise ValueError("choose exactly one of --all-parser-ready-views or --view-id/--view-id-file")
+    if getattr(args, "representative_selection", False) and not explicit_selection:
+        raise ValueError("--representative-selection requires explicit --view-id/--view-id-file")
     return view_ids
 
 
@@ -775,8 +925,6 @@ def main() -> None:
     args.scratch_root = args.scratch_root.resolve()
 
     requested_view_ids = selected_view_ids(args)
-    if args.baseline_results_dir is not None:
-        args.baseline_results_dir = args.baseline_results_dir.resolve()
     parser_summary = args.parser_inputs / "summary.json"
     dataset = dataset_from_summary(parser_summary)
     materialized_summary = args.materialized_dir / "summary.json"
@@ -786,25 +934,17 @@ def main() -> None:
             f"dataset mismatch: parser inputs={dataset!r}, materialized={materialized_dataset!r}"
         )
     parser_manifest = args.parser_inputs / "parser_input_views.jsonl"
-    baseline_rows: list[dict[str, Any]] | None = None
-    baseline_summary: dict[str, Any] | None = None
-    merge_stats: dict[str, int] | None = None
-    if args.baseline_results_dir is not None:
-        baseline_rows, baseline_summary = load_parse_result_rows(args.baseline_results_dir)
-        if baseline_summary.get("dataset") != dataset:
-            raise ValueError("baseline parse dataset differs from parser inputs")
-        failed_view_ids = failed_view_ids_from_results(baseline_rows)
-        failed_rows = load_rows(parser_manifest, failed_view_ids) if failed_view_ids else []
-        rows = compatibility_affected_rows(failed_rows)
-        selection_mode = "baseline_failed_compatibility_affected_retry_merge"
-        view_ids = {row["view_id"] for row in baseline_rows}
-    elif args.all_parser_ready_views:
+    if args.all_parser_ready_views:
         rows = load_all_parser_ready_rows(parser_manifest)
         selection_mode = "all_parser_ready_views"
         view_ids = {row["view_id"] for row in rows}
     else:
         rows = load_rows(parser_manifest, requested_view_ids)
-        selection_mode = "representative_view_ids"
+        selection_mode = (
+            "representative_view_ids"
+            if args.representative_selection
+            else "explicit_view_ids"
+        )
         view_ids = requested_view_ids
     sample_ids = {
         sample_id
@@ -815,8 +955,10 @@ def main() -> None:
 
     if args.chunk_size < 1:
         raise ValueError("--chunk-size must be >= 1")
+    if args.workers < 1:
+        raise ValueError("--workers must be >= 1")
     run_dir = create_scratch_run_dir(args.scratch_root)
-    retry_results, execution, chunks_manifest = grouped_parse_views(
+    results, execution, chunks_manifest = grouped_parse_views(
         rows,
         contexts,
         args.materialized_dir,
@@ -826,22 +968,18 @@ def main() -> None:
         args.parse_jvm_arg,
         args.script_jvm_arg,
         args.chunk_size,
+        exhaustive_non_hard_frontends=args.exhaustive_non_hard_frontends,
+        workers=args.workers,
     )
-    if baseline_rows is not None:
-        results, merge_stats = merge_baseline_retry_results(baseline_rows, retry_results)
-        merge_stats["baseline_problematic_views"] = len(failed_view_ids)
-        merge_stats["compatibility_affected_retry_views"] = len(rows)
-        merge_stats["baseline_problematic_views_reused_without_retry"] = len(failed_view_ids) - len(rows)
-    else:
-        results = retry_results
     run_manifest = {
         "runner": RUNNER,
         "execution_policy": EXECUTION_POLICY,
         "chunk_size": args.chunk_size,
+        "workers": args.workers,
         "selection_mode": selection_mode,
         "selected_view_count": len(view_ids),
-        "retry_view_ids": sorted(row["view_id"] for row in rows) if baseline_rows is not None else None,
-        "view_ids": sorted(view_ids) if selection_mode == "representative_view_ids" else None,
+        "exhaustive_non_hard_frontends": args.exhaustive_non_hard_frontends,
+        "view_ids": sorted(view_ids) if selection_mode in {"representative_view_ids", "explicit_view_ids"} else None,
         "chunks": chunks_manifest,
     }
     (run_dir / "run_manifest.json").write_bytes(pretty_json_bytes(run_manifest))
@@ -858,16 +996,6 @@ def main() -> None:
             if args.view_id_file is not None
             else None
         ),
-        "baseline_parse_summary_sha256": (
-            sha256_file(args.baseline_results_dir / "summary.json")
-            if args.baseline_results_dir is not None
-            else None
-        ),
-        "baseline_parse_results_sha256": (
-            sha256_file(args.baseline_results_dir / "sample_parse_method_results.jsonl")
-            if args.baseline_results_dir is not None
-            else None
-        ),
     }
     write_artifact(
         results,
@@ -877,7 +1005,6 @@ def main() -> None:
         selection_mode,
         dataset,
         execution,
-        merge_stats=merge_stats,
     )
 
 

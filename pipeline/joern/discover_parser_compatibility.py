@@ -7,11 +7,13 @@ import os
 import re
 import shutil
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 try:
     from pipeline.joern.run_parse_method import (
+        RECOVERY_POLICY,
         create_scratch_run_dir,
         grouped_parse_views,
         load_contexts,
@@ -24,6 +26,7 @@ except ModuleNotFoundError:
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from pipeline.joern.run_parse_method import (
+        RECOVERY_POLICY,
         create_scratch_run_dir,
         grouped_parse_views,
         load_contexts,
@@ -33,9 +36,9 @@ except ModuleNotFoundError:
     )
     from pipeline.macro.artifact_io import sha256_file
 
-DISCOVERER = {"name": "parser_compatibility_discovery", "version": 1}
+DISCOVERER = {"name": "parser_compatibility_discovery", "version": 2}
 SCHEMA_VERSION = 1
-POLICY = {"name": "parser_compatibility_discovery", "version": 1}
+POLICY = {"name": "parser_compatibility_discovery", "version": 2}
 
 
 def compact_json_bytes(value: object) -> bytes:
@@ -45,7 +48,7 @@ def compact_json_bytes(value: object) -> bytes:
 def load_policy(path: Path) -> dict[str, Any]:
     policy = json.loads(path.read_text())
     if {"name": policy.get("name"), "version": policy.get("version")} != POLICY:
-        raise ValueError("requires parser_compatibility_discovery/v1")
+        raise ValueError("requires parser_compatibility_discovery/v2")
     if policy.get("probe_acceptance") != "parse_success_and_all_selected_targets_resolve":
         raise ValueError("unsupported compatibility discovery acceptance policy")
     classes = policy.get("candidate_classes")
@@ -70,6 +73,46 @@ def signature_region(lines: list[str], start_line: int | None, end_line: int | N
     return "\n".join(chosen)
 
 
+def leading_parameter_annotation_token(line: str) -> str | None:
+    match = re.match(r"^[ \t]*([A-Z][A-Z0-9_]*)[ \t]+", line)
+    if not match:
+        return None
+    rest = line[match.end():]
+    depth = 0
+    quote: str | None = None
+    escaped = False
+    end = len(rest)
+    for index, char in enumerate(rest):
+        if quote is not None:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote:
+                quote = None
+            continue
+        if char in {'"', "'"}:
+            quote = char
+            continue
+        if char in "([{":
+            depth += 1
+            continue
+        if char in ")]}":
+            if depth == 0:
+                end = index
+                break
+            depth -= 1
+            continue
+        if char == "," and depth == 0:
+            end = index
+            break
+    parameter_tail = rest[:end]
+    identifiers = re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", parameter_tail)
+    if len(identifiers) < 2:
+        return None
+    return match.group(1)
+
+
 def mine_candidates(
     source: bytes,
     unresolved_sample_ids: list[str],
@@ -90,9 +133,8 @@ def mine_candidates(
         )
         if "leading_parameter_annotation" in enabled:
             for line in region.splitlines()[1:]:
-                match = re.match(r"^[ \t]*([A-Z][A-Z0-9_]*)[ \t]+(?=[A-Za-z_])", line)
-                if match:
-                    token = match.group(1)
+                token = leading_parameter_annotation_token(line)
+                if token is not None:
                     entry = enabled["leading_parameter_annotation"]
                     found.setdefault(token, {
                         "token": token,
@@ -146,7 +188,20 @@ def probe_row(row: dict[str, Any], defines: list[str]) -> dict[str, Any]:
     return copied
 
 
-def batch_probe(
+def define_preamble(defines: list[str]) -> bytes:
+    lines: list[str] = []
+    for define_value in sorted(defines):
+        token, separator, replacement = define_value.partition("=")
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", token):
+            raise ValueError(f"invalid compatibility define token: {token!r}")
+        line = f"#define {token}"
+        if separator:
+            line += f" {replacement}"
+        lines.append(line)
+    return (("\n".join(lines) + "\n") if lines else "").encode()
+
+
+def preamble_batch_probe(
     *,
     hypotheses: dict[str, list[str]],
     rows_by_id: dict[str, dict[str, Any]],
@@ -158,8 +213,11 @@ def batch_probe(
     parse_jvm_args: list[str],
     script_jvm_args: list[str],
     chunk_size: int,
+    workers: int = 1,
 ) -> tuple[dict[str, bool], dict[str, Any], list[dict[str, Any]]]:
-    probe_rows = [probe_row(rows_by_id[view_id], hypotheses[view_id]) for view_id in sorted(hypotheses)]
+    probe_rows = [probe_row(rows_by_id[view_id], []) for view_id in sorted(hypotheses)]
+    prefixes = {view_id: define_preamble(hypotheses[view_id]) for view_id in hypotheses}
+    line_offsets = {view_id: prefixes[view_id].count(b"\n") for view_id in hypotheses}
     results, execution, chunks = grouped_parse_views(
         probe_rows,
         contexts,
@@ -170,7 +228,14 @@ def batch_probe(
         parse_jvm_args,
         script_jvm_args,
         chunk_size,
+        source_prefixes=prefixes,
+        recovery_line_offsets=line_offsets,
+        workers=workers,
     )
+    for chunk in chunks:
+        if chunk.get("frontend_defines"):
+            raise ValueError("preamble discovery search unexpectedly used CLI defines")
+        chunk["probe_mode"] = "per_file_define_preamble"
     status: dict[str, bool] = {}
     by_view: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for result in results:
@@ -182,7 +247,105 @@ def batch_probe(
             len(recovered) == selected_count
             and all(result.get("terminal_status") == "target_method_resolved" for result in recovered)
         )
+    execution["preamble_views"] = len(hypotheses)
+    execution["distinct_preamble_hypotheses"] = len(
+        {tuple(sorted(defines)) for defines in hypotheses.values()}
+    )
     return status, execution, chunks
+
+
+def exact_cli_probe(
+    *,
+    hypotheses: dict[str, list[str]],
+    rows_by_id: dict[str, dict[str, Any]],
+    contexts: dict[str, dict[str, Any]],
+    materialized_dir: Path,
+    joern_home: Path,
+    inventory_script: Path,
+    run_dir: Path,
+    parse_jvm_args: list[str],
+    script_jvm_args: list[str],
+    chunk_size: int,
+    workers: int = 1,
+) -> tuple[dict[str, bool], dict[str, Any], list[dict[str, Any]]]:
+    groups: dict[tuple[str, ...], list[str]] = defaultdict(list)
+    for view_id in sorted(hypotheses):
+        groups[tuple(sorted(hypotheses[view_id]))].append(view_id)
+
+    all_results: list[dict[str, Any]] = []
+    total_execution = {"parse_chunks": 0, "parse_success_chunks": 0, "inventory_runs": 0}
+    all_chunks: list[dict[str, Any]] = []
+
+    group_specs = list(enumerate(sorted(groups)))
+
+    def run_group(group_index: int, define_tuple: tuple[str, ...]):
+        group_view_ids = groups[define_tuple]
+        probe_rows = [
+            probe_row(rows_by_id[view_id], list(define_tuple))
+            for view_id in group_view_ids
+        ]
+        group_dir = run_dir / f"hypothesis_{group_index:04d}"
+        group_dir.mkdir(parents=True, exist_ok=True)
+        results, execution, chunks = grouped_parse_views(
+            probe_rows,
+            contexts,
+            materialized_dir,
+            joern_home,
+            inventory_script,
+            group_dir,
+            parse_jvm_args,
+            script_jvm_args,
+            chunk_size,
+            workers=1,
+        )
+        return define_tuple, results, execution, chunks
+
+    if workers == 1 or len(group_specs) <= 1:
+        group_results = [
+            run_group(group_index, define_tuple)
+            for group_index, define_tuple in group_specs
+        ]
+    else:
+        with ThreadPoolExecutor(
+            max_workers=min(workers, len(group_specs))
+        ) as executor:
+            futures = [
+                executor.submit(run_group, group_index, define_tuple)
+                for group_index, define_tuple in group_specs
+            ]
+            group_results = [future.result() for future in futures]
+
+    for define_tuple, results, execution, chunks in group_results:
+        all_results.extend(results)
+        for key in total_execution:
+            total_execution[key] += int(execution[key])
+        for chunk in chunks:
+            actual_defines = tuple(sorted(chunk.get("frontend_defines", [])))
+            if actual_defines != define_tuple:
+                raise ValueError(
+                    f"differential probe define contamination: expected={define_tuple!r}, "
+                    f"actual={actual_defines!r}"
+                )
+            all_chunks.append({
+                "hypothesis_defines": list(define_tuple),
+                **chunk,
+            })
+
+    status: dict[str, bool] = {}
+    by_view: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for result in all_results:
+        by_view[result["view_id"]].append(result)
+    for view_id in hypotheses:
+        selected_count = len(rows_by_id[view_id].get("selected_sample_ids", []))
+        recovered = by_view.get(view_id, [])
+        status[view_id] = (
+            len(recovered) == selected_count
+            and all(result.get("terminal_status") == "target_method_resolved" for result in recovered)
+        )
+    total_execution["exact_hypothesis_groups"] = len(groups)
+    for chunk in all_chunks:
+        chunk["probe_mode"] = "exact_cli_confirmation"
+    return status, total_execution, all_chunks
 
 
 def discover_rows_batched(
@@ -198,9 +361,12 @@ def discover_rows_batched(
     script_jvm_args: list[str],
     policy: dict[str, Any],
     chunk_size: int,
+    workers: int = 1,
 ) -> tuple[list[dict[str, Any]], dict[str, Any], list[dict[str, Any]]]:
     if chunk_size < 1:
         raise ValueError("--probe-chunk-size must be >= 1")
+    if workers < 1:
+        raise ValueError("--workers must be >= 1")
     rows_by_id = {row["view_id"]: row for row in rows}
     states: dict[str, dict[str, Any]] = {}
     discovered: dict[str, dict[str, Any]] = {}
@@ -228,8 +394,17 @@ def discover_rows_batched(
             "phase": "full",
         }
 
-    total_execution = {"parse_chunks": 0, "parse_success_chunks": 0, "inventory_runs": 0}
+    total_execution = {
+        "parse_chunks": 0,
+        "parse_success_chunks": 0,
+        "inventory_runs": 0,
+        "search_parse_chunks": 0,
+        "search_inventory_runs": 0,
+        "confirmation_parse_chunks": 0,
+        "confirmation_inventory_runs": 0,
+    }
     chunks_manifest: list[dict[str, Any]] = []
+    proposed: dict[str, dict[str, Any]] = {}
     round_index = 0
 
     while states:
@@ -249,9 +424,9 @@ def discover_rows_batched(
                 viable[view_id] = False
 
         if hypotheses:
-            round_dir = run_dir / f"batch_round_{round_index:03d}"
+            round_dir = run_dir / f"search_round_{round_index:03d}"
             round_dir.mkdir(parents=True, exist_ok=True)
-            probed_viable, execution, chunks = batch_probe(
+            probed_viable, execution, chunks = preamble_batch_probe(
                 hypotheses=hypotheses,
                 rows_by_id=rows_by_id,
                 contexts=contexts,
@@ -262,10 +437,14 @@ def discover_rows_batched(
                 parse_jvm_args=parse_jvm_args,
                 script_jvm_args=script_jvm_args,
                 chunk_size=chunk_size,
+                workers=workers,
             )
             viable.update(probed_viable)
-            for key in total_execution:
-                total_execution[key] += int(execution[key])
+            total_execution["parse_chunks"] += int(execution["parse_chunks"])
+            total_execution["parse_success_chunks"] += int(execution["parse_success_chunks"])
+            total_execution["inventory_runs"] += int(execution["inventory_runs"])
+            total_execution["search_parse_chunks"] += int(execution["parse_chunks"])
+            total_execution["search_inventory_runs"] += int(execution["inventory_runs"])
             for chunk in chunks:
                 chunks_manifest.append({"round": round_index, **chunk})
 
@@ -281,12 +460,11 @@ def discover_rows_batched(
                         "candidates": state["candidates"],
                         "unresolved_sample_ids": failures[view_id],
                         "probe_count": state["probe_count"],
+                        "exact_cli_confirmation": "not_run_search_failed",
                     }
                     finished.append(view_id)
                     continue
                 state["phase"] = "minimize"
-                if not state["deletion_order"]:
-                    finished.append(view_id)
             else:
                 define_value = state["deletion_order"][state["next_delete"]]
                 if viable[view_id]:
@@ -299,7 +477,51 @@ def discover_rows_batched(
             if view_id in discovered:
                 states.pop(view_id, None)
                 continue
-            state = states.pop(view_id)
+            proposed[view_id] = states.pop(view_id)
+        round_index += 1
+
+    if proposed:
+        confirmation_hypotheses = {
+            view_id: sorted(state["required"])
+            for view_id, state in proposed.items()
+        }
+        confirmation_dir = run_dir / "exact_cli_confirmation"
+        confirmation_dir.mkdir(parents=True, exist_ok=True)
+        confirmed, execution, chunks = exact_cli_probe(
+            hypotheses=confirmation_hypotheses,
+            rows_by_id=rows_by_id,
+            contexts=contexts,
+            materialized_dir=materialized_dir,
+            joern_home=joern_home,
+            inventory_script=inventory_script,
+            run_dir=confirmation_dir,
+            parse_jvm_args=parse_jvm_args,
+            script_jvm_args=script_jvm_args,
+            chunk_size=chunk_size,
+            workers=workers,
+        )
+        total_execution["parse_chunks"] += int(execution["parse_chunks"])
+        total_execution["parse_success_chunks"] += int(execution["parse_success_chunks"])
+        total_execution["inventory_runs"] += int(execution["inventory_runs"])
+        total_execution["confirmation_parse_chunks"] += int(execution["parse_chunks"])
+        total_execution["confirmation_inventory_runs"] += int(execution["inventory_runs"])
+        for chunk in chunks:
+            chunks_manifest.append({"round": "confirmation", **chunk})
+
+        for view_id in sorted(proposed):
+            state = proposed[view_id]
+            state["probe_count"] += 1
+            if not confirmed[view_id]:
+                discovered[view_id] = {
+                    "view_id": view_id,
+                    "status": "unresolved_candidates_failed",
+                    "required_defines": [],
+                    "candidates": state["candidates"],
+                    "unresolved_sample_ids": failures[view_id],
+                    "probe_count": state["probe_count"],
+                    "exact_cli_confirmation": "failed",
+                }
+                continue
             evidence_by_define: dict[str, dict[str, Any]] = {}
             for candidate in state["candidates"]:
                 preferred = definition(candidate["token"], candidate["replacement_candidates"][0])
@@ -308,7 +530,7 @@ def discover_rows_batched(
                         "token": candidate["token"],
                         "define": preferred,
                         "candidate_class": candidate["candidate_class"],
-                        "basis": "syntactic_role_hypothesis_verified_by_batched_differential_joern_probe",
+                        "basis": "syntactic_role_search_by_per_file_preamble_then_exact_cli_joern_confirmation",
                     }
             discovered[view_id] = {
                 "view_id": view_id,
@@ -318,10 +540,12 @@ def discover_rows_batched(
                 "candidates": state["candidates"],
                 "unresolved_sample_ids": failures[view_id],
                 "probe_count": state["probe_count"],
+                "exact_cli_confirmation": "passed",
             }
-        round_index += 1
 
-    total_execution["probe_rounds"] = round_index
+    total_execution["search_rounds"] = round_index
+    total_execution["confirmation_rounds"] = 1 if proposed else 0
+    total_execution["probe_rounds"] = round_index + (1 if proposed else 0)
     total_execution["chunk_size"] = chunk_size
     return [discovered[view_id] for view_id in sorted(discovered)], total_execution, chunks_manifest
 
@@ -382,6 +606,9 @@ def write_artifact(
             "promoted_to_source_or_macro_truth": False,
             "probe_acceptance": policy["probe_acceptance"],
             "minimization": policy["minimization"],
+            "search_mode": "per_file_physical_define_preamble_with_explicit_line_offset",
+            "uses_line_directive": False,
+            "freeze_requires_exact_cli_confirmation_on_original_bytes": True,
         },
         "inputs": inputs,
         "counts": {
@@ -393,6 +620,12 @@ def write_artifact(
             "parse_success_chunks": int((execution or {}).get("parse_success_chunks", 0)),
             "inventory_runs": int((execution or {}).get("inventory_runs", 0)),
             "probe_rounds": int((execution or {}).get("probe_rounds", 0)),
+            "search_rounds": int((execution or {}).get("search_rounds", 0)),
+            "search_parse_chunks": int((execution or {}).get("search_parse_chunks", 0)),
+            "search_inventory_runs": int((execution or {}).get("search_inventory_runs", 0)),
+            "confirmation_rounds": int((execution or {}).get("confirmation_rounds", 0)),
+            "confirmation_parse_chunks": int((execution or {}).get("confirmation_parse_chunks", 0)),
+            "confirmation_inventory_runs": int((execution or {}).get("confirmation_inventory_runs", 0)),
         },
         "artifacts": {
             "view_constraints.jsonl": {"rows": len(rows), "sha256": view_digest.hexdigest()},
@@ -425,6 +658,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--scratch-root", type=Path, required=True)
     parser.add_argument("--view-id-file", type=Path)
     parser.add_argument("--probe-chunk-size", type=int, default=64)
+    parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--parse-jvm-arg", action="append", default=[])
     parser.add_argument("--script-jvm-arg", action="append", default=[])
     return parser.parse_args()
@@ -451,10 +685,17 @@ def main() -> None:
     failures, baseline_summary = load_baseline_failures(args.baseline_results_dir, selected_ids)
     if baseline_summary.get("dataset") != dataset:
         raise ValueError("baseline parse dataset differs from parser inputs")
+    if baseline_summary.get("recovery_policy") != RECOVERY_POLICY:
+        raise ValueError(
+            f"baseline parse recovery policy mismatch: "
+            f"{baseline_summary.get('recovery_policy')!r} != {RECOVERY_POLICY!r}"
+        )
     view_ids = set(failures)
     rows = load_rows(parser_manifest, view_ids) if view_ids else []
     sample_ids = selected_sample_ids(rows)
     contexts = load_contexts(args.sample_context, sample_ids) if sample_ids else {}
+    if args.workers < 1:
+        raise ValueError("--workers must be >= 1")
     run_dir = create_scratch_run_dir(args.scratch_root)
 
     discovered, execution, chunks_manifest = discover_rows_batched(
@@ -469,6 +710,7 @@ def main() -> None:
         script_jvm_args=args.script_jvm_arg,
         policy=policy,
         chunk_size=args.probe_chunk_size,
+        workers=args.workers,
     )
 
     run_manifest = {
@@ -476,6 +718,7 @@ def main() -> None:
         "policy": POLICY,
         "view_ids": sorted(view_ids),
         "probe_chunk_size": args.probe_chunk_size,
+        "workers": args.workers,
         "execution": execution,
         "chunks": chunks_manifest,
         "result_status": {row["view_id"]: row["status"] for row in discovered},

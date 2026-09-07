@@ -35,20 +35,51 @@ class MethodRecoveryTests(unittest.TestCase):
         result = m.recover_method(evidence, [method("x", 1, 10)], "v.c")
         self.assertEqual(result["terminal_status"], "target_method_missing")
 
-    def test_snippet_selects_unique_outermost_method(self) -> None:
+    def test_snippet_requires_method_to_cover_physical_extent(self) -> None:
         evidence = m.TargetEvidence("s", "canonical_snippet", None, None, "sample_specific_canonical_snippet_source")
-        result = m.recover_method(evidence, [method("target", 1, 20), method("lambda", 5, 8)], "v.c")
+        result = m.recover_method(
+            evidence,
+            [method("target", 1, 20), method("lambda", 5, 8)],
+            "v.c",
+            canonical_snippet_span=(1, 20),
+        )
         self.assertEqual(result["terminal_status"], "target_method_resolved")
         self.assertEqual(result["method"]["name"], "target")
+        self.assertEqual(result["evidence_kind"], "sample_specific_canonical_snippet_physical_extent")
 
-    def test_snippet_two_disjoint_methods_is_ambiguous(self) -> None:
+    def test_snippet_rejects_degenerate_parser_recovery_method(self) -> None:
         evidence = m.TargetEvidence("s", "canonical_snippet", None, None, "sample_specific_canonical_snippet_source")
-        result = m.recover_method(evidence, [method("a", 1, 5), method("b", 7, 10)], "v.c")
+        result = m.recover_method(
+            evidence,
+            [method("NCURSES_SP_NAME", 1, 1, node_count=5)],
+            "v.c",
+            canonical_snippet_span=(1, 82),
+        )
+        self.assertEqual(result["terminal_status"], "target_method_missing")
+        self.assertEqual(result["candidate_count"], 0)
+
+    def test_snippet_equal_extent_candidates_are_ambiguous(self) -> None:
+        evidence = m.TargetEvidence("s", "canonical_snippet", None, None, "sample_specific_canonical_snippet_source")
+        result = m.recover_method(
+            evidence,
+            [method("a", 1, 20), method("b", 1, 20)],
+            "v.c",
+            canonical_snippet_span=(1, 20),
+        )
         self.assertEqual(result["terminal_status"], "target_method_ambiguous")
 
     def test_global_and_external_methods_are_ignored(self) -> None:
         evidence = m.TargetEvidence("s", "canonical_snippet", None, None, "sample_specific_canonical_snippet_source")
-        result = m.recover_method(evidence, [method("<global>", 1, 20), method("ext", 1, 20, external=True), method("target", 2, 10)], "v.c")
+        result = m.recover_method(
+            evidence,
+            [
+                method("<global>", 1, 20),
+                method("ext", 1, 20, external=True),
+                method("target", 1, 20),
+            ],
+            "v.c",
+            canonical_snippet_span=(1, 20),
+        )
         self.assertEqual(result["method"]["name"], "target")
 
 

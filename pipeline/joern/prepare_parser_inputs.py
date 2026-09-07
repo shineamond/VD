@@ -18,10 +18,10 @@ except ModuleNotFoundError:  # direct script execution from pipeline/joern
     from pipeline.macro.artifact_io import iter_jsonl, sha256_file
 
 PREPARER_NAME = "parser_input_preparer"
-PREPARER_VERSION = 6
+PREPARER_VERSION = 7
 SCHEMA_VERSION = 2
-FRONTEND_POLICY = {"name": "evidence_ordered_target_viable_fallback", "version": 6}
-COMPATIBILITY_ARTIFACT = {"name": "parser_compatibility_discovery", "version": 1}
+FRONTEND_POLICY = {"name": "evidence_ordered_frontend_candidates", "version": 7}
+COMPATIBILITY_ARTIFACT = {"name": "parser_compatibility_discovery", "version": 2}
 COMPATIBILITY_APPLICATION_POLICY = {"name": "discovered_parser_compatibility_application", "version": 1}
 MATERIALIZER = {"name": "macro_view_sat_materializer", "version": 4}
 EMITTED_STATUS = "emitted_complete_branch_materialization"
@@ -80,7 +80,7 @@ def load_parser_compatibility_artifact(
         raise ValueError(f"parser compatibility artifact is incomplete: {path}")
     summary = json.loads(summary_path.read_text())
     if summary.get("artifact") != COMPATIBILITY_ARTIFACT or summary.get("schema_version") != 1:
-        raise ValueError("requires parser_compatibility_discovery/v1")
+        raise ValueError("requires parser_compatibility_discovery/v2")
     if summary.get("dataset") != dataset:
         raise ValueError(
             f"parser compatibility dataset mismatch: {summary.get('dataset')!r} != {dataset!r}"
@@ -193,13 +193,13 @@ def parse_attempts(
         choices = [("cpp", ".cpp", "hard_frontend_language")]
     elif resolution == "heuristic" and language == "cpp":
         choices = [
-            ("cpp", ".cpp", "heuristic_frontend_primary"),
-            ("c", ".c", "target_viability_fallback_secondary"),
+            ("cpp", ".cpp", "heuristic_frontend_primary_candidate"),
+            ("c", ".c", "non_hard_frontend_alternative_candidate"),
         ]
     elif resolution == "unresolved" and language is None:
         choices = [
-            ("c", ".c", "deterministic_fallback_primary"),
-            ("cpp", ".cpp", "deterministic_fallback_secondary"),
+            ("c", ".c", "unresolved_frontend_primary_candidate"),
+            ("cpp", ".cpp", "unresolved_frontend_secondary_candidate"),
         ]
     else:
         raise ValueError(
@@ -359,7 +359,7 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "coverage_excluded_selected_samples": counts["coverage_excluded_selected_samples"],
         "parser_ready_language_views": dict(sorted(languages.items())),
         "parser_ready_resolution_views": dict(sorted(resolutions.items())),
-        "parser_ready_attempt_policy_views": dict(sorted(attempt_shapes.items())),
+        "parser_ready_frontend_candidate_views": dict(sorted(attempt_shapes.items())),
     }
 
 
@@ -424,13 +424,14 @@ def build_artifact(
         "scope": {
             "materialized_source_bytes_copied": False,
             "materialized_source_bytes_reused_exactly": True,
-            "fallback_semantics": {
-                "hard_resolution_has_fallback": False,
-                "heuristic_cpp_attempt_order": ["cpp", "c"],
-                "unresolved_attempt_order": ["c", "cpp"],
-                "attempt_acceptance": "parse_success_and_all_selected_targets_resolve",
+            "frontend_candidate_semantics": {
+                "hard_resolution_has_single_candidate": True,
+                "heuristic_cpp_candidate_order": ["cpp", "c"],
+                "unresolved_candidate_order": ["c", "cpp"],
+                "non_hard_candidates_are_all_valid_execution_candidates": True,
+                "candidate_order_is_preference_not_baseline_short_circuit_contract": True,
                 "parse_success_alone_selects_operational_frontend": False,
-                "source_bytes_changed_between_attempts": False,
+                "source_bytes_changed_between_candidates": False,
             },
             "parser_success_promoted_to_source_or_macro_truth": False,
             "parser_compatibility": {

@@ -6,12 +6,12 @@
     },
     {
       "name": "double_underscore_function_decorator",
-      "replacement_candidates": ["inline", ""]
+      "replacement_candidates": ["", "inline"]
     }
   ],
   "max_candidates_per_view": 12,
   "minimization": "deterministic_greedy_deletion",
   "name": "parser_compatibility_discovery",
   "probe_acceptance": "parse_success_and_all_selected_targets_resolve",
-  "version": 1
+  "version": 2
 }

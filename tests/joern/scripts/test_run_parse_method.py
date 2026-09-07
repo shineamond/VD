@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -113,6 +114,226 @@ class RunParseMethodTests(unittest.TestCase):
             self.assertTrue(all(row["method"]["node_count"] == 5 for row in results))
 
 
+    def test_workers_two_matches_serial_and_executes_chunks_concurrently(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            materialized = root / "materialized"
+            materialized.mkdir()
+            rows = []
+            contexts = {}
+            methods = []
+            for index in (1, 2):
+                view_id = f"v{index}"
+                sample_id = f"s{index}"
+                source = materialized / f"{view_id}.source"
+                source.write_text(f"int f{index}(void) {{ return {index}; }}\n")
+                rows.append({
+                    "view_id": view_id,
+                    "terminal_status": "parser_ready",
+                    "source_mode": "full_file",
+                    "emitted_source": {
+                        "path": source.name,
+                        "sha256": m.sha256_file(source),
+                    },
+                    "selected_sample_ids": [sample_id],
+                    "frontend_resolution": {"resolution": "hard"},
+                    "parse_attempts": [{
+                        "attempt_index": 0,
+                        "language": "c",
+                        "scratch_filename": f"{view_id}.c",
+                    }],
+                })
+                contexts[sample_id] = {
+                    "id": sample_id,
+                    "source_mode": "full_file",
+                    "snippet_match_start_line": 1,
+                    "snippet_match_end_line": 1,
+                }
+                methods.append({
+                    "filename": f"{view_id}.c",
+                    "name": f"f{index}",
+                    "full_name": f"f{index}",
+                    "line_start": 1,
+                    "line_end": 1,
+                    "node_count": 5,
+                    "is_external": False,
+                })
+
+            serial_dir = root / "serial"
+            serial_dir.mkdir()
+            with mock.patch.object(m, "run_parse_attempt", return_value=True), \
+                 mock.patch.object(m, "load_method_inventory", return_value=methods):
+                serial = m.grouped_parse_views(
+                    rows,
+                    contexts,
+                    materialized,
+                    root / "joern",
+                    root / "inventory.sc",
+                    serial_dir,
+                    [],
+                    [],
+                    1,
+                    workers=1,
+                )
+
+            barrier = threading.Barrier(2)
+            thread_names: set[str] = set()
+
+            def concurrent_parse(**kwargs):
+                thread_names.add(threading.current_thread().name)
+                barrier.wait(timeout=2)
+                return True
+
+            parallel_dir = root / "parallel"
+            parallel_dir.mkdir()
+            with mock.patch.object(m, "run_parse_attempt", side_effect=concurrent_parse), \
+                 mock.patch.object(m, "load_method_inventory", return_value=methods):
+                parallel = m.grouped_parse_views(
+                    rows,
+                    contexts,
+                    materialized,
+                    root / "joern",
+                    root / "inventory.sc",
+                    parallel_dir,
+                    [],
+                    [],
+                    1,
+                    workers=2,
+                )
+
+            self.assertEqual(parallel, serial)
+            self.assertEqual(len(thread_names), 2)
+
+    def test_exhaustive_non_hard_frontends_runs_both_even_when_primary_resolves(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            materialized = root / "materialized"
+            materialized.mkdir()
+            run_dir = root / "run"
+            run_dir.mkdir()
+            source = materialized / "v.source"
+            source.write_text("int f(void) { return 1; }\n")
+            row = {
+                "view_id": "v",
+                "terminal_status": "parser_ready",
+                "source_mode": "full_file",
+                "emitted_source": {"path": source.name, "sha256": m.sha256_file(source)},
+                "selected_sample_ids": ["s"],
+                "frontend_resolution": {"resolution": "unresolved"},
+                "parse_attempts": [
+                    {"attempt_index": 0, "language": "c", "scratch_filename": "v.c"},
+                    {"attempt_index": 1, "language": "cpp", "scratch_filename": "v.cpp"},
+                ],
+            }
+            contexts = {
+                "s": {
+                    "id": "s",
+                    "source_mode": "full_file",
+                    "snippet_match_start_line": 1,
+                    "snippet_match_end_line": 1,
+                }
+            }
+            methods = [
+                {
+                    "filename": filename,
+                    "name": "f",
+                    "full_name": "f",
+                    "line_start": 1,
+                    "line_end": 1,
+                    "node_count": 5,
+                    "is_external": False,
+                }
+                for filename in ("v.c", "v.cpp")
+            ]
+            with mock.patch.object(m, "run_parse_attempt", return_value=True) as parse_mock, \
+                 mock.patch.object(m, "load_method_inventory", return_value=methods):
+                results, execution, chunks = m.grouped_parse_views(
+                    [row],
+                    contexts,
+                    materialized,
+                    root / "joern",
+                    root / "inventory.sc",
+                    run_dir,
+                    [],
+                    [],
+                    64,
+                    exhaustive_non_hard_frontends=True,
+                )
+            self.assertEqual(parse_mock.call_count, 2)
+            self.assertEqual(execution["parse_chunks"], 2)
+            self.assertTrue(execution["exhaustive_non_hard_frontends"])
+            self.assertEqual([chunk["language"] for chunk in chunks], ["c", "cpp"])
+            self.assertEqual(results[0]["terminal_status"], "target_method_resolved")
+            self.assertEqual(results[0]["selected_frontend"], "c")
+            self.assertEqual(len(results[0]["parse_attempts"]), 2)
+
+    def test_physical_code_span_ignores_comment_only_tail(self) -> None:
+        source = (
+            b"int f(void) {\n"
+            b"  return 1;\n"
+            b"}\n"
+            b"/* trailing fold marker */\n"
+            b"// trailing comment\n"
+        )
+        self.assertEqual(m.physical_code_span(source), (1, 3))
+
+    def test_physical_code_span_preserves_comment_markers_inside_literals(self) -> None:
+        source = b'int f(void) { const char *s = "/* not comment */"; return 1; }\n'
+        self.assertEqual(m.physical_code_span(source), (1, 1))
+
+    def test_recover_selected_samples_applies_discovery_line_offset(self) -> None:
+        contexts = {
+            "s": {
+                "id": "s",
+                "source_mode": "full_file",
+                "snippet_match_start_line": 10,
+                "snippet_match_end_line": 12,
+            }
+        }
+        methods = [{
+            "filename": "v.c",
+            "name": "f",
+            "full_name": "f",
+            "line_start": 12,
+            "line_end": 14,
+            "node_count": 5,
+            "is_external": False,
+        }]
+        without_offset = m.recover_selected_samples(["s"], contexts, methods, "v.c")
+        with_offset = m.recover_selected_samples(["s"], contexts, methods, "v.c", line_offset=2)
+        self.assertEqual(without_offset[0]["terminal_status"], "target_method_missing")
+        self.assertEqual(with_offset[0]["terminal_status"], "target_method_resolved")
+        self.assertEqual(with_offset[0]["target_line_start"], 12)
+        self.assertEqual(with_offset[0]["target_line_end"], 14)
+
+    def test_materialize_chunk_sources_prefixes_only_discovery_scratch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            materialized = root / "materialized"
+            materialized.mkdir()
+            source = materialized / "v.source"
+            source.write_bytes(b"int f(void) { return 0; }\n")
+            row = {
+                "view_id": "v",
+                "emitted_source": {"path": "v.source", "sha256": m.sha256_file(source)},
+            }
+            task = {
+                "row": row,
+                "attempt": {"scratch_filename": "v.c"},
+            }
+            out = root / "out"
+            m.materialize_chunk_sources(
+                [task],
+                materialized,
+                out,
+                source_prefixes={"v": b"#define IN\n"},
+            )
+            self.assertEqual(
+                (out / "v.c").read_bytes(),
+                b"#define IN\nint f(void) { return 0; }\n",
+            )
+            self.assertEqual(source.read_bytes(), b"int f(void) { return 0; }\n")
+
     def test_compatible_define_chunks_merge_required_with_inert_view(self) -> None:
         tasks = [
             {"row": {"view_id": "v1"}, "attempt": {"attempt_index": 0, "language": "c", "frontend_defines": ["IN"]}},
@@ -149,63 +370,30 @@ class RunParseMethodTests(unittest.TestCase):
             "view_id": [],
             "view_id_file": None,
             "all_parser_ready_views": True,
-            "baseline_results_dir": None,
         })()
         self.assertEqual(m.selected_view_ids(args), set())
 
-    def test_selected_view_ids_accepts_baseline_retry_mode(self) -> None:
-        args = type("Args", (), {
-            "view_id": [],
-            "view_id_file": None,
-            "all_parser_ready_views": False,
-            "baseline_results_dir": Path("/tmp/baseline"),
-        })()
-        self.assertEqual(m.selected_view_ids(args), set())
+    def test_selected_view_ids_accepts_empty_explicit_view_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "view_ids.txt"
+            path.write_text("")
+            args = type("Args", (), {
+                "view_id": [],
+                "view_id_file": path,
+                "all_parser_ready_views": False,
+                "representative_selection": False,
+            })()
+            self.assertEqual(m.selected_view_ids(args), set())
 
     def test_selected_view_ids_rejects_mixed_full_and_explicit_modes(self) -> None:
         args = type("Args", (), {
             "view_id": ["v1"],
             "view_id_file": None,
             "all_parser_ready_views": True,
-            "baseline_results_dir": None,
+            "representative_selection": False,
         })()
         with self.assertRaises(ValueError):
             m.selected_view_ids(args)
-
-    def test_merge_baseline_retry_preserves_baseline_resolved_rows(self) -> None:
-        baseline = [
-            {"view_id": "v", "sample_id": "s1", "terminal_status": "target_method_resolved", "method": {"name": "old"}},
-            {"view_id": "v", "sample_id": "s2", "terminal_status": "target_method_missing"},
-        ]
-        retry = [
-            {"view_id": "v", "sample_id": "s1", "terminal_status": "target_method_missing"},
-            {"view_id": "v", "sample_id": "s2", "terminal_status": "target_method_resolved", "method": {"name": "new"}},
-        ]
-        merged, stats = m.merge_baseline_retry_results(baseline, retry)
-        by_id = {row["sample_id"]: row for row in merged}
-        self.assertEqual(by_id["s1"]["method"]["name"], "old")
-        self.assertEqual(by_id["s2"]["method"]["name"], "new")
-        self.assertEqual(stats["baseline_resolved_samples_reused"], 1)
-        self.assertEqual(stats["baseline_incomplete_samples_retried"], 1)
-
-    def test_failed_view_ids_only_include_nonresolved_results(self) -> None:
-        rows = [
-            {"view_id": "v1", "terminal_status": "target_method_resolved"},
-            {"view_id": "v1", "terminal_status": "target_method_missing"},
-            {"view_id": "v2", "terminal_status": "target_method_resolved"},
-        ]
-        self.assertEqual(m.failed_view_ids_from_results(rows), {"v1"})
-
-    def test_compatibility_affected_rows_require_actual_frontend_defines(self) -> None:
-        rows = [
-            {"view_id": "v1", "parse_attempts": [{"frontend_defines": ["IN"]}]},
-            {"view_id": "v2", "parse_attempts": [{}]},
-            {"view_id": "v3", "parse_attempts": [{"frontend_defines": []}]},
-        ]
-        self.assertEqual(
-            [row["view_id"] for row in m.compatibility_affected_rows(rows)],
-            ["v1"],
-        )
 
     def test_scratch_run_directory_preserves_prior_runs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
