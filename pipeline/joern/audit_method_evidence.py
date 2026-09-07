@@ -10,12 +10,12 @@ from collections import Counter
 from pathlib import Path
 
 try:
-    from pipeline.macro.artifact_io import iter_jsonl, sha256_file
+    from pipeline.artifact_io import iter_jsonl, sha256_file
     from pipeline.joern.method_recovery import RECOVERY_POLICY, target_evidence
 except ModuleNotFoundError:
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from pipeline.macro.artifact_io import iter_jsonl, sha256_file
+    from pipeline.artifact_io import iter_jsonl, sha256_file
     from pipeline.joern.method_recovery import RECOVERY_POLICY, target_evidence
 
 AUDITOR = {"name": "method_evidence_audit", "version": 1}

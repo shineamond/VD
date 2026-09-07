@@ -13,36 +13,31 @@ from typing import Any
 
 try:
     from pipeline.joern.run_parse_method import (
-        RECOVERY_POLICY,
         create_scratch_run_dir,
         grouped_parse_views,
         load_contexts,
         load_rows,
-        pretty_json_bytes,
         safe_source,
     )
-    from pipeline.macro.artifact_io import sha256_file
+    from pipeline.artifact_io import compact_json_bytes, pretty_json_bytes, sha256_file
+    from pipeline.joern.method_recovery import RECOVERY_POLICY
 except ModuleNotFoundError:
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from pipeline.joern.run_parse_method import (
-        RECOVERY_POLICY,
         create_scratch_run_dir,
         grouped_parse_views,
         load_contexts,
         load_rows,
-        pretty_json_bytes,
         safe_source,
     )
-    from pipeline.macro.artifact_io import sha256_file
+    from pipeline.artifact_io import compact_json_bytes, pretty_json_bytes, sha256_file
+    from pipeline.joern.method_recovery import RECOVERY_POLICY
 
 DISCOVERER = {"name": "parser_compatibility_discovery", "version": 2}
 SCHEMA_VERSION = 1
 POLICY = {"name": "parser_compatibility_discovery", "version": 2}
 
-
-def compact_json_bytes(value: object) -> bytes:
-    return (json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n").encode()
 
 
 def load_policy(path: Path) -> dict[str, Any]:

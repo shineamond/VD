@@ -11,13 +11,13 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from pipeline.joern.prepare_parser_inputs import compact_json_bytes, pretty_json_bytes, safe_emitted_path
-    from pipeline.macro.artifact_io import iter_jsonl, sha256_file
+    from pipeline.artifact_io import compact_json_bytes, iter_jsonl, pretty_json_bytes, sha256_file
+    from pipeline.joern.prepare_parser_inputs import safe_emitted_path
 except ModuleNotFoundError:
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from pipeline.joern.prepare_parser_inputs import compact_json_bytes, pretty_json_bytes, safe_emitted_path
-    from pipeline.macro.artifact_io import iter_jsonl, sha256_file
+    from pipeline.artifact_io import compact_json_bytes, iter_jsonl, pretty_json_bytes, sha256_file
+    from pipeline.joern.prepare_parser_inputs import safe_emitted_path
 
 DERIVER = {"name": "parser_input_update_deriver", "version": 1}
 BASE_ARTIFACT = {"name": "parser_input_preparer", "version": 8}

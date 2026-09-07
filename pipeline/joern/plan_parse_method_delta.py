@@ -9,23 +9,15 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from pipeline.joern.run_parse_method import compact_json_bytes, pretty_json_bytes
-    from pipeline.macro.artifact_io import sha256_file
+    from pipeline.artifact_io import compact_json_bytes, iter_jsonl, pretty_json_bytes, sha256_file
 except ModuleNotFoundError:
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from pipeline.joern.run_parse_method import compact_json_bytes, pretty_json_bytes
-    from pipeline.macro.artifact_io import sha256_file
+    from pipeline.artifact_io import compact_json_bytes, iter_jsonl, pretty_json_bytes, sha256_file
 
 PLANNER = {"name": "parse_method_delta_planner", "version": 2}
 UPDATE_ARTIFACT = {"name": "parser_input_update_deriver", "version": 1}
 
-
-def iter_jsonl(path: Path):
-    with path.open() as handle:
-        for line in handle:
-            if line.strip():
-                yield json.loads(line)
 
 
 def load_summary(directory: Path) -> dict[str, Any]:

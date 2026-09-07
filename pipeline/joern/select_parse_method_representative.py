@@ -9,12 +9,12 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from pipeline.macro.artifact_io import iter_jsonl, sha256_file
+    from pipeline.artifact_io import compact_json_bytes, iter_jsonl, pretty_json_bytes, sha256_file
 except ModuleNotFoundError:
     import sys
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from pipeline.macro.artifact_io import iter_jsonl, sha256_file
+    from pipeline.artifact_io import compact_json_bytes, iter_jsonl, pretty_json_bytes, sha256_file
 
 SELECTOR = {"name": "parse_method_representative_selector", "version": 1}
 
@@ -62,18 +62,6 @@ def select_views(parser_manifest: Path) -> list[tuple[str, str]]:
             raise ValueError(f"no parser-ready view for probe bucket {bucket_name}")
         selected.append((bucket_name, candidates[0]))
     return selected
-
-
-def compact_json_bytes(value: object) -> bytes:
-    return (
-        json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-        + "\n"
-    ).encode("utf-8")
-
-
-def pretty_json_bytes(value: object) -> bytes:
-    return (json.dumps(value, sort_keys=True, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-
 
 
 

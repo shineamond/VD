@@ -11,11 +11,11 @@ from pathlib import Path
 from typing import Any, Iterable
 
 try:
-    from pipeline.macro.artifact_io import iter_jsonl, sha256_file
+    from pipeline.artifact_io import atomic_write_bytes, compact_json_bytes, iter_jsonl, pretty_json_bytes, sha256_file
 except ModuleNotFoundError:  # direct script execution from pipeline/joern
     from sys import path as sys_path
     sys_path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from pipeline.macro.artifact_io import iter_jsonl, sha256_file
+    from pipeline.artifact_io import atomic_write_bytes, compact_json_bytes, iter_jsonl, pretty_json_bytes, sha256_file
 
 PREPARER_NAME = "parser_input_preparer"
 PREPARER_VERSION = 8
@@ -24,23 +24,6 @@ FRONTEND_POLICY = {"name": "evidence_ordered_frontend_candidates", "version": 7}
 MATERIALIZER = {"name": "macro_view_sat_materializer", "version": 4}
 EMITTED_STATUS = "emitted_complete_branch_materialization"
 DEFERRED_STATUS = "deferred_unresolved_active_gates"
-
-def compact_json_bytes(value: Any) -> bytes:
-    return (json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
-
-
-def pretty_json_bytes(value: Any) -> bytes:
-    return (json.dumps(value, sort_keys=True, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-
-
-def atomic_write(path: Path, payload: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    with tmp.open("wb") as handle:
-        handle.write(payload)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(tmp, path)
 
 
 def safe_emitted_path(materialized_dir: Path, relative_path: str) -> Path:
@@ -375,14 +358,14 @@ def build_artifact(
         "artifacts": {"parser_input_views.jsonl": {"rows": len(rows), "sha256": rows_sha}},
     }
     summary_bytes = pretty_json_bytes(summary)
-    atomic_write(staging / "summary.json", summary_bytes)
+    atomic_write_bytes(staging / "summary.json", summary_bytes)
     complete = {
         "schema_version": SCHEMA_VERSION,
         "artifact": {"name": PREPARER_NAME, "version": PREPARER_VERSION},
         "summary_sha256": hashlib.sha256(summary_bytes).hexdigest(),
         "parser_input_views_sha256": rows_sha,
     }
-    atomic_write(staging / "_COMPLETE.json", pretty_json_bytes(complete))
+    atomic_write_bytes(staging / "_COMPLETE.json", pretty_json_bytes(complete))
     os.replace(staging, output_dir)
 
 def compare_artifacts(expected_dir: Path, actual_dir: Path) -> None:

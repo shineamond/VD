@@ -18,7 +18,7 @@ try:
         recover_method,
         target_evidence,
     )
-    from pipeline.macro.artifact_io import iter_jsonl, sha256_file
+    from pipeline.artifact_io import compact_json_bytes, iter_jsonl, pretty_json_bytes, sha256_file
 except ModuleNotFoundError:
     import sys
 
@@ -28,7 +28,7 @@ except ModuleNotFoundError:
         recover_method,
         target_evidence,
     )
-    from pipeline.macro.artifact_io import iter_jsonl, sha256_file
+    from pipeline.artifact_io import compact_json_bytes, iter_jsonl, pretty_json_bytes, sha256_file
 
 
 RUNNER = {"name": "joern_parse_method_runner", "version": 5}
@@ -44,29 +44,6 @@ def dataset_from_summary(path: Path) -> str:
     if not isinstance(dataset, str) or not dataset:
         raise ValueError(f"artifact summary lacks non-empty dataset identity: {path}")
     return dataset
-
-def compact_json_bytes(value: object) -> bytes:
-    return (
-        json.dumps(
-            value,
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-        )
-        + "\n"
-    ).encode()
-
-
-def pretty_json_bytes(value: object) -> bytes:
-    return (
-        json.dumps(
-            value,
-            sort_keys=True,
-            indent=2,
-            ensure_ascii=False,
-        )
-        + "\n"
-    ).encode()
 
 
 def load_rows(path: Path, view_ids: set[str]) -> list[dict[str, Any]]:
