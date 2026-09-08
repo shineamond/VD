@@ -42,6 +42,10 @@ PRIMEVUL_PARSE_METHOD_REP_DELTA_PLAN_COMPATIBILITY ?= $(DATA_ROOT)/processed/pri
 PRIMEVUL_PARSE_METHOD_REP_DELTA_COMPATIBILITY ?= $(DATA_ROOT)/processed/primevul/parse_method_representative_delta_compatibility
 PRIMEVUL_METHOD_RESULTS_REP ?= $(DATA_ROOT)/processed/primevul/method_results_representative
 
+PRIMEVUL_JOERN_HANDOFF_ROOT ?= $(DATA_ROOT)/..
+PRIMEVUL_JOERN_HANDOFF_MANIFEST ?= $(DATA_ROOT)/processed/primevul/joern_input_handoff_manifest.json
+PRIMEVUL_JOERN_HANDOFF_PACKAGE ?= $(DATA_ROOT)/processed/primevul/joern_input_handoff.tar.zst
+
 PRIMEVUL_PARSE_METHOD_FULL_BASELINE ?= $(DATA_ROOT)/processed/primevul/parse_method_full_baseline
 PRIMEVUL_PARSER_COMPATIBILITY_FULL ?= $(DATA_ROOT)/processed/primevul/parser_compatibility_full
 PRIMEVUL_PARSER_INPUT_UPDATES_FULL_COMPATIBILITY ?= $(DATA_ROOT)/processed/primevul/parser_input_updates_full_compatibility
@@ -76,6 +80,7 @@ JOERN_SCRATCH_ROOT ?= artifacts
 	primevul-prepare-parse-method-representative-delta-compatibility check-primevul-prepare-parse-method-representative-delta-compatibility \
 	primevul-parse-method-representative-delta-compatibility check-primevul-parse-method-representative-delta-compatibility \
 	primevul-finalize-method-results-representative check-primevul-finalize-method-results-representative \
+	primevul-build-joern-handoff check-primevul-build-joern-handoff check-primevul-joern-handoff-destination \
 	primevul-parse-method-full-baseline check-primevul-parse-method-full-baseline \
 	primevul-discover-parser-compatibility-full check-primevul-discover-parser-compatibility-full \
 	primevul-prepare-parse-method-full-delta-compatibility check-primevul-prepare-parse-method-full-delta-compatibility \
@@ -401,6 +406,32 @@ check-primevul-finalize-method-results-representative:
 	cmp "$(PRIMEVUL_METHOD_RESULTS_REP)/_COMPLETE.json" "$(PRIMEVUL_METHOD_RESULTS_REP).check/_COMPLETE.json"
 	rm -rf "$(PRIMEVUL_METHOD_RESULTS_REP).check"
 	@echo "PrimeVul finalized representative METHOD results determinism: PASS"
+
+
+primevul-build-joern-handoff:
+	rm -f "$(PRIMEVUL_JOERN_HANDOFF_MANIFEST)" "$(PRIMEVUL_JOERN_HANDOFF_PACKAGE)"
+	python3 scripts/build_handoff.py \
+	  --root "$(PRIMEVUL_JOERN_HANDOFF_ROOT)" \
+	  --path "$(PRIMEVUL_PARSER_INPUTS_BASE)" \
+	  --path "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" \
+	  --path "$(PRIMEVUL_SOURCE_CONTEXT)" \
+	  --manifest "$(PRIMEVUL_JOERN_HANDOFF_MANIFEST)" \
+	  --package "$(PRIMEVUL_JOERN_HANDOFF_PACKAGE)" \
+	  create
+
+check-primevul-build-joern-handoff:
+	python3 scripts/build_handoff.py \
+	  --manifest "$(PRIMEVUL_JOERN_HANDOFF_MANIFEST)" \
+	  --package "$(PRIMEVUL_JOERN_HANDOFF_PACKAGE)" \
+	  --package-only \
+	  verify
+
+check-primevul-joern-handoff-destination:
+	python3 scripts/build_handoff.py \
+	  --root "$(PRIMEVUL_JOERN_HANDOFF_ROOT)" \
+	  --manifest "$(PRIMEVUL_JOERN_HANDOFF_MANIFEST)" \
+	  --package "$(PRIMEVUL_JOERN_HANDOFF_PACKAGE)" \
+	  verify
 
 
 primevul-parse-method-full-baseline:
