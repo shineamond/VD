@@ -23,6 +23,9 @@ class DiscoverParserCompatibilityTests(unittest.TestCase):
             "candidate_classes": [
                 {"name": "leading_parameter_annotation", "replacement_candidates": [""]},
                 {"name": "double_underscore_function_decorator", "replacement_candidates": ["", "inline"]},
+                {"name": "function_declaration_modifier", "replacement_candidates": [""]},
+                {"name": "parameter_qualifier_annotation", "replacement_candidates": [""]},
+                {"name": "trailing_parameter_annotation", "replacement_candidates": [""]},
             ],
             "max_candidates_per_view": 12,
         }
@@ -54,6 +57,42 @@ class DiscoverParserCompatibilityTests(unittest.TestCase):
         candidates = m.mine_candidates(source, ["s"], contexts, self.policy)
         self.assertEqual(candidates[0]["token"], "__custom_inline")
         self.assertEqual(candidates[0]["replacement_candidates"], ["", "inline"])
+
+    def test_mines_function_declaration_modifiers_with_independent_type_anchor(self) -> None:
+        cases = {
+            b"void __init f(void)\n{\n}\n": "__init",
+            b"static noinline_for_stack int f(void)\n{\n}\n": "noinline_for_stack",
+            b"static void coroutine_fn f(void)\n{\n}\n": "coroutine_fn",
+            b"void CLASS f(void)\n{\n}\n": "CLASS",
+        }
+        contexts = {"s": {"snippet_match_start_line": 1, "snippet_match_end_line": 3}}
+        for source, token in cases.items():
+            with self.subTest(token=token):
+                candidates = m.mine_candidates(source, ["s"], contexts, self.policy)
+                self.assertIn(token, [candidate["token"] for candidate in candidates])
+
+    def test_function_declaration_modifier_rejects_standalone_return_types(self) -> None:
+        for source in (b"BOOL f(void)\n{\n}\n", b"my_type f(void)\n{\n}\n"):
+            with self.subTest(source=source):
+                self.assertEqual(m.function_declaration_modifier_tokens(source.decode()), [])
+
+    def test_mines_parameter_qualifier_but_not_dunder_parameter_name(self) -> None:
+        self.assertEqual(
+            m.parameter_qualifier_tokens("int f(void __user *arg)"),
+            ["__user"],
+        )
+        self.assertEqual(m.parameter_qualifier_tokens("int f(int __count)"), [])
+
+    def test_mines_trailing_parameter_annotation_with_declarator_evidence(self) -> None:
+        self.assertEqual(
+            m.trailing_parameter_annotation_tokens("int f(gpointer user_data _U_)"),
+            ["_U_"],
+        )
+        self.assertEqual(
+            m.trailing_parameter_annotation_tokens("int f(zend_bool silent TSRMLS_DC)"),
+            ["TSRMLS_DC"],
+        )
+        self.assertEqual(m.trailing_parameter_annotation_tokens("int f(int F)"), [])
 
     def test_baseline_failures_select_only_nonresolved_samples(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

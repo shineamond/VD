@@ -34,16 +34,16 @@ except ModuleNotFoundError:
     from pipeline.artifact_io import compact_json_bytes, pretty_json_bytes, sha256_file
     from pipeline.joern.method_recovery import RECOVERY_POLICY
 
-DISCOVERER = {"name": "parser_compatibility_discovery", "version": 2}
+DISCOVERER = {"name": "parser_compatibility_discovery", "version": 3}
 SCHEMA_VERSION = 1
-POLICY = {"name": "parser_compatibility_discovery", "version": 2}
+POLICY = {"name": "parser_compatibility_discovery", "version": 3}
 
 
 
 def load_policy(path: Path) -> dict[str, Any]:
     policy = json.loads(path.read_text())
     if {"name": policy.get("name"), "version": policy.get("version")} != POLICY:
-        raise ValueError("requires parser_compatibility_discovery/v2")
+        raise ValueError("requires parser_compatibility_discovery/v3")
     if policy.get("probe_acceptance") != "parse_success_and_all_selected_targets_resolve":
         raise ValueError("unsupported compatibility discovery acceptance policy")
     classes = policy.get("candidate_classes")
@@ -108,6 +108,103 @@ def leading_parameter_annotation_token(line: str) -> str | None:
     return match.group(1)
 
 
+DECLARATION_TYPE_ANCHORS = {
+    "void", "char", "short", "int", "long", "float", "double",
+    "signed", "unsigned", "bool", "_Bool",
+}
+DECLARATION_NON_MODIFIERS = DECLARATION_TYPE_ANCHORS | {
+    "auto", "const", "extern", "inline", "register", "restrict",
+    "static", "struct", "typedef", "union", "volatile",
+}
+
+
+def function_declaration_modifier_tokens(region: str) -> list[str]:
+    header = region.split("{", 1)[0]
+    match = re.search(r"\b([A-Za-z_][A-Za-z0-9_]*)[ \t]*\(", header)
+    if match is None:
+        return []
+    prefix = header[:match.start()]
+    tokens = re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", prefix)
+    found: set[str] = set()
+    for index, token in enumerate(tokens):
+        if token in DECLARATION_NON_MODIFIERS:
+            continue
+        previous = tokens[index - 1] if index else None
+        following = tokens[index + 1] if index + 1 < len(tokens) else None
+        if previous in {"struct", "union", "enum"}:
+            continue
+        adjacent_type_anchor = (
+            previous in DECLARATION_TYPE_ANCHORS
+            or following in DECLARATION_TYPE_ANCHORS
+        )
+        dunder_after_independent_type = (
+            token.startswith("__")
+            and index == len(tokens) - 1
+            and previous is not None
+            and previous not in {"static", "extern", "inline"}
+        )
+        if adjacent_type_anchor or dunder_after_independent_type:
+            found.add(token)
+    return sorted(found)
+
+
+def parameter_segments(region: str) -> list[str]:
+    header = region.split("{", 1)[0]
+    opening = header.find("(")
+    if opening < 0:
+        return []
+    depth = 0
+    start = opening + 1
+    segments: list[str] = []
+    for index in range(start, len(header)):
+        char = header[index]
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            if depth == 0:
+                segments.append(header[start:index])
+                return segments
+            depth -= 1
+        elif char == "," and depth == 0:
+            segments.append(header[start:index])
+            start = index + 1
+    return []
+
+
+def parameter_qualifier_tokens(region: str) -> list[str]:
+    found: set[str] = set()
+    for segment in parameter_segments(region):
+        identifiers = list(re.finditer(r"\b[A-Za-z_][A-Za-z0-9_]*\b", segment))
+        for index, match in enumerate(identifiers):
+            token = match.group(0)
+            if not token.startswith("__"):
+                continue
+            if index + 1 >= len(identifiers):
+                continue
+            if re.match(r"\s*\(", segment[match.end():]):
+                continue
+            found.add(token)
+    return sorted(found)
+
+
+def trailing_parameter_annotation_tokens(region: str) -> list[str]:
+    found: set[str] = set()
+    for segment in parameter_segments(region):
+        match = re.search(
+            r"\b((?:[A-Z_][A-Z0-9_]*)|(?:__[A-Za-z_][A-Za-z0-9_]*))\s*$",
+            segment,
+        )
+        if match is None:
+            continue
+        prefix_identifiers = re.findall(
+            r"\b[A-Za-z_][A-Za-z0-9_]*\b", segment[:match.start()]
+        )
+        if len(prefix_identifiers) < 2:
+            continue
+        found.add(match.group(1))
+    return sorted(found)
+
+
 def mine_candidates(
     source: bytes,
     unresolved_sample_ids: list[str],
@@ -143,6 +240,30 @@ def mine_candidates(
                 found.setdefault(token, {
                     "token": token,
                     "candidate_class": "double_underscore_function_decorator",
+                    "replacement_candidates": list(entry["replacement_candidates"]),
+                })
+        if "function_declaration_modifier" in enabled:
+            entry = enabled["function_declaration_modifier"]
+            for token in function_declaration_modifier_tokens(region):
+                found.setdefault(token, {
+                    "token": token,
+                    "candidate_class": "function_declaration_modifier",
+                    "replacement_candidates": list(entry["replacement_candidates"]),
+                })
+        if "parameter_qualifier_annotation" in enabled:
+            entry = enabled["parameter_qualifier_annotation"]
+            for token in parameter_qualifier_tokens(region):
+                found.setdefault(token, {
+                    "token": token,
+                    "candidate_class": "parameter_qualifier_annotation",
+                    "replacement_candidates": list(entry["replacement_candidates"]),
+                })
+        if "trailing_parameter_annotation" in enabled:
+            entry = enabled["trailing_parameter_annotation"]
+            for token in trailing_parameter_annotation_tokens(region):
+                found.setdefault(token, {
+                    "token": token,
+                    "candidate_class": "trailing_parameter_annotation",
                     "replacement_candidates": list(entry["replacement_candidates"]),
                 })
 

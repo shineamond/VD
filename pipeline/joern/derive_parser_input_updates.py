@@ -21,7 +21,7 @@ except ModuleNotFoundError:
 
 DERIVER = {"name": "parser_input_update_deriver", "version": 1}
 BASE_ARTIFACT = {"name": "parser_input_preparer", "version": 8}
-COMPATIBILITY_ARTIFACT = {"name": "parser_compatibility_discovery", "version": 2}
+COMPATIBILITY_ARTIFACT = {"name": "parser_compatibility_discovery", "version": 3}
 APPLICATION_POLICY = {"name": "discovered_parser_compatibility_application", "version": 1}
 
 
@@ -53,7 +53,7 @@ def load_compatibility(path: Path, dataset: str) -> tuple[list[dict[str, str]], 
         raise ValueError(f"parser compatibility artifact is incomplete: {path}")
     summary = json.loads(summary_path.read_text())
     if summary.get("artifact") != COMPATIBILITY_ARTIFACT or summary.get("schema_version") != 1:
-        raise ValueError("requires parser_compatibility_discovery/v2")
+        raise ValueError("requires parser_compatibility_discovery/v3")
     if summary.get("dataset") != dataset:
         raise ValueError("parser compatibility dataset mismatch")
     document = json.loads(definitions_path.read_text())
