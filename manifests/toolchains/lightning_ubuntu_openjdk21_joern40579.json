@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "manifest_type": "toolchain_environment",
-  "toolchain_id": "lightning_ubuntu_openjdk21_joern40579_v1",
+  "toolchain_id": "lightning_ubuntu_openjdk21_joern40579",
   "platform": {
     "architecture": "x86_64",
     "description": "Linux-6.8.0-1058-aws-x86_64-with-glibc2.39"

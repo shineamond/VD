@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "manifest_type": "toolchain_environment",
-  "toolchain_id": "aws_al2023_corretto21_python312_joern40579_v1",
+  "toolchain_id": "aws_al2023_corretto21_python312_joern40579",
   "platform": {
     "architecture": "x86_64",
     "target_platform": "linux/amd64",
