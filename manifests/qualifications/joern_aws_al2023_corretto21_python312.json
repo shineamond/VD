@@ -5,10 +5,10 @@
     "statement_golden": "pass"
   },
   "container": {
-    "ecr_image_digest": "sha256:b857e7848f7f7ecee1c45b20028f106a854bb0cc36e44c5d79a8267829834c60",
-    "image_tag": "vd-joern:qualification-v3",
-    "local_image_id": "sha256:eddc5cb0fdb37f9e015248c16c1fa0648a0b0fcbb5bb668c318cb1e67163a5fc",
-    "source_git_commit_label": "450a83bff7ad3e653d791b93f46219db2d5737ab",
+    "ecr_image_digest": "sha256:44bd89a47bfe18218c1b38dfebe1c9699a565c9a39c9f44596de77de78547dfe",
+    "image_tag": "vd-joern:qualification-cc0e1254c090",
+    "local_image_id": "sha256:eef979a17a5799d6155356f80fa8de5f6934c5d8ae2ad6ad6615018ceb1b7983",
+    "source_git_commit_label": "cc0e1254c090e2cb3205f6610c31911c398d51ae",
     "target_platform": "linux/amd64"
   },
   "decision": "qualified",
@@ -32,8 +32,8 @@
   },
   "schema_version": 1,
   "source": {
-    "git_commit": "450a83bff7ad3e653d791b93f46219db2d5737ab",
-    "git_tree": "0d6c71fe3055695ef20e3662ea32a8c829e8ac50"
+    "git_commit": "cc0e1254c090e2cb3205f6610c31911c398d51ae",
+    "git_tree": "a01c228757b5ba0571804f7f1f0e185591a56dc1"
   },
   "toolchain_manifest": {
     "path": "manifests/toolchains/aws_al2023_corretto21_python312_joern40579.json",
