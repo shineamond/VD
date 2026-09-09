@@ -103,6 +103,22 @@ class DeriveParserInputUpdatesTests(unittest.TestCase):
             self.assertTrue(summary["scope"]["missing_view_means_unchanged_from_parent"])
             self.assertEqual(summary["counts"]["updated_views"], 1)
 
+    def test_function_like_identity_define_is_required_by_base_token(self) -> None:
+        required, blocked = m.define_constraints(
+            b"PJ_DEF(pj_status_t) f(void);\n",
+            [{"token": "PJ_DEF", "define": "PJ_DEF(x)=x"}],
+        )
+        self.assertEqual(required, ["PJ_DEF(x)=x"])
+        self.assertEqual(blocked, [])
+
+    def test_function_like_identity_define_is_blocked_by_source_lifecycle(self) -> None:
+        required, blocked = m.define_constraints(
+            b"#define PJ_DEF(type) type\nPJ_DEF(pj_status_t) f(void);\n",
+            [{"token": "PJ_DEF", "define": "PJ_DEF(x)=x"}],
+        )
+        self.assertEqual(required, [])
+        self.assertEqual(blocked, ["PJ_DEF(x)=x"])
+
     def test_source_lifecycle_blocks_discovered_define(self) -> None:
         required, blocked = m.define_constraints(
             b"#define IN const\nvoid f(IN int *x);\n",

@@ -19,11 +19,19 @@
     {
       "name": "trailing_parameter_annotation",
       "replacement_candidates": [""]
+    },
+    {
+      "name": "post_signature_annotation",
+      "replacement_candidates": [""]
+    },
+    {
+      "name": "function_like_return_wrapper",
+      "define_template": "{token}(x)=x"
     }
   ],
   "max_candidates_per_view": 12,
   "minimization": "deterministic_greedy_deletion",
   "name": "parser_compatibility_discovery",
   "probe_acceptance": "parse_success_and_all_selected_targets_resolve",
-  "version": 3
+  "version": 4
 }

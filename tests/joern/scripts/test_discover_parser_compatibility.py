@@ -26,6 +26,8 @@ class DiscoverParserCompatibilityTests(unittest.TestCase):
                 {"name": "function_declaration_modifier", "replacement_candidates": [""]},
                 {"name": "parameter_qualifier_annotation", "replacement_candidates": [""]},
                 {"name": "trailing_parameter_annotation", "replacement_candidates": [""]},
+                {"name": "post_signature_annotation", "replacement_candidates": [""]},
+                {"name": "function_like_return_wrapper", "define_template": "{token}(x)=x"},
             ],
             "max_candidates_per_view": 12,
         }
@@ -75,6 +77,62 @@ class DiscoverParserCompatibilityTests(unittest.TestCase):
         for source in (b"BOOL f(void)\n{\n}\n", b"my_type f(void)\n{\n}\n"):
             with self.subTest(source=source):
                 self.assertEqual(m.function_declaration_modifier_tokens(source.decode()), [])
+
+    def test_function_declaration_modifier_rejects_cpp_keywords(self) -> None:
+        for source in (
+            "private void f(void)",
+            "public int f(void)",
+            "override void f(void)",
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(m.function_declaration_modifier_tokens(source), [])
+
+    def test_mines_post_signature_annotations(self) -> None:
+        self.assertEqual(
+            m.post_signature_annotation_tokens(
+                "static void *threadcache_malloc(void *p) THROWSPEC"
+            ),
+            ["THROWSPEC"],
+        )
+        self.assertEqual(
+            m.post_signature_annotation_tokens("void setOmega(float val) CV_OVERRIDE"),
+            ["CV_OVERRIDE"],
+        )
+
+    def test_post_signature_annotation_rejects_cpp_and_function_like_tails(self) -> None:
+        self.assertEqual(m.post_signature_annotation_tokens("void f() override"), [])
+        self.assertEqual(
+            m.post_signature_annotation_tokens(
+                "BGD_DECLARE(gdImagePtr) gdImageCreate(int sx, int sy)"
+            ),
+            [],
+        )
+
+    def test_mines_function_like_return_wrappers(self) -> None:
+        cases = {
+            "PJ_DEF(pj_status_t) foo(void)": "PJ_DEF",
+            "BGD_DECLARE(gdImagePtr) gdImageCreate(int sx, int sy)": "BGD_DECLARE",
+            "METHODDEF(JDIMENSION) get_row(void)": "METHODDEF",
+            "CJSON_PUBLIC(cJSON_bool) has_item(void)": "CJSON_PUBLIC",
+        }
+        for source, token in cases.items():
+            with self.subTest(token=token):
+                self.assertEqual(m.function_like_return_wrapper_tokens(source), [token])
+
+    def test_function_like_return_wrapper_rejects_nonidentity_shapes(self) -> None:
+        for source in (
+            "STACK_OF(X509) *get_chain(void)",
+            "TEST(StateOpsTest, ShapeFn)",
+            "MYSQLND_METHOD(conn, foo)(void)",
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(m.function_like_return_wrapper_tokens(source), [])
+
+    def test_define_preamble_supports_function_like_identity_define(self) -> None:
+        self.assertEqual(
+            m.define_preamble(["PJ_DEF(x)=x"]),
+            b"#define PJ_DEF(x) x\n",
+        )
 
     def test_mines_parameter_qualifier_but_not_dunder_parameter_name(self) -> None:
         self.assertEqual(

@@ -34,16 +34,16 @@ except ModuleNotFoundError:
     from pipeline.artifact_io import compact_json_bytes, pretty_json_bytes, sha256_file
     from pipeline.joern.method_recovery import RECOVERY_POLICY
 
-DISCOVERER = {"name": "parser_compatibility_discovery", "version": 3}
+DISCOVERER = {"name": "parser_compatibility_discovery", "version": 4}
 SCHEMA_VERSION = 1
-POLICY = {"name": "parser_compatibility_discovery", "version": 3}
+POLICY = {"name": "parser_compatibility_discovery", "version": 4}
 
 
 
 def load_policy(path: Path) -> dict[str, Any]:
     policy = json.loads(path.read_text())
     if {"name": policy.get("name"), "version": policy.get("version")} != POLICY:
-        raise ValueError("requires parser_compatibility_discovery/v3")
+        raise ValueError("requires parser_compatibility_discovery/v4")
     if policy.get("probe_acceptance") != "parse_success_and_all_selected_targets_resolve":
         raise ValueError("unsupported compatibility discovery acceptance policy")
     classes = policy.get("candidate_classes")
@@ -54,6 +54,16 @@ def load_policy(path: Path) -> dict[str, Any]:
 
 def definition(token: str, replacement: str) -> str:
     return token if replacement == "" else f"{token}={replacement}"
+
+
+def candidate_primary_define(candidate: dict[str, Any]) -> str:
+    exact = candidate.get("define_candidates")
+    if exact:
+        return str(exact[0])
+    replacements = candidate.get("replacement_candidates")
+    if not replacements:
+        raise ValueError(f"candidate lacks define candidates: {candidate!r}")
+    return definition(candidate["token"], replacements[0])
 
 
 def signature_region(lines: list[str], start_line: int | None, end_line: int | None) -> str:
@@ -112,18 +122,30 @@ DECLARATION_TYPE_ANCHORS = {
     "void", "char", "short", "int", "long", "float", "double",
     "signed", "unsigned", "bool", "_Bool",
 }
+
 DECLARATION_NON_MODIFIERS = DECLARATION_TYPE_ANCHORS | {
-    "auto", "const", "extern", "inline", "register", "restrict",
-    "static", "struct", "typedef", "union", "volatile",
+    "auto", "break", "case", "catch", "class", "const", "continue", "default",
+    "delete", "do", "else", "enum", "explicit", "extern", "false", "final",
+    "for", "friend", "goto", "if", "inline", "namespace", "new", "operator",
+    "override", "private", "protected", "public", "register", "restrict",
+    "return", "sizeof", "static", "struct", "switch", "template", "this",
+    "throw", "true", "try", "typedef", "union", "using", "virtual", "volatile",
+    "while",
 }
 
 
 def function_declaration_modifier_tokens(region: str) -> list[str]:
-    header = region.split("{", 1)[0]
-    match = re.search(r"\b([A-Za-z_][A-Za-z0-9_]*)[ \t]*\(", header)
+    header = region.split("{", 1)[0].strip()
+    match = re.match(
+        r"^(?P<prefix>.*?)\b(?P<name>[A-Za-z_][A-Za-z0-9_]*)[ \t]*\(",
+        header,
+        re.DOTALL,
+    )
     if match is None:
         return []
-    prefix = header[:match.start()]
+    prefix = match.group("prefix")
+    if not prefix.strip():
+        return []
     tokens = re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", prefix)
     found: set[str] = set()
     for index, token in enumerate(tokens):
@@ -131,7 +153,7 @@ def function_declaration_modifier_tokens(region: str) -> list[str]:
             continue
         previous = tokens[index - 1] if index else None
         following = tokens[index + 1] if index + 1 < len(tokens) else None
-        if previous in {"struct", "union", "enum"}:
+        if previous in {"struct", "union", "enum", "class"}:
             continue
         adjacent_type_anchor = (
             previous in DECLARATION_TYPE_ANCHORS
@@ -205,6 +227,68 @@ def trailing_parameter_annotation_tokens(region: str) -> list[str]:
     return sorted(found)
 
 
+def matching_close_paren(text: str, opening: int) -> int | None:
+    depth = 0
+    quote: str | None = None
+    escaped = False
+    for index in range(opening, len(text)):
+        char = text[index]
+        if quote is not None:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote:
+                quote = None
+            continue
+        if char in {'"', "'"}:
+            quote = char
+            continue
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return index
+    return None
+
+
+def post_signature_annotation_tokens(region: str) -> list[str]:
+    header = region.split("{", 1)[0].strip()
+    declarator = re.match(
+        r"^(?P<prefix>.*?)\b(?P<name>[A-Za-z_][A-Za-z0-9_]*)[ \t]*(?P<open>\()",
+        header,
+        re.DOTALL,
+    )
+    if declarator is None or not declarator.group("prefix").strip():
+        return []
+    opening = declarator.start("open")
+    closing = matching_close_paren(header, opening)
+    if closing is None:
+        return []
+    tail = header[closing + 1 :].strip()
+    tail = re.sub(r"/\*.*?\*/", " ", tail, flags=re.DOTALL).strip()
+    match = re.fullmatch(
+        r"((?:[A-Z_][A-Z0-9_]*)|(?:__[A-Za-z_][A-Za-z0-9_]*))",
+        tail,
+    )
+    return [match.group(1)] if match is not None else []
+
+
+def function_like_return_wrapper_tokens(region: str) -> list[str]:
+    header = region.split("{", 1)[0].strip()
+    match = re.match(
+        r"^(?:(?:static|extern|inline)[ \t]+)*"
+        r"(?P<token>[A-Z][A-Z0-9_]*)[ \t]*"
+        r"\([ \t]*(?P<arg>[A-Za-z_][A-Za-z0-9_]*(?:[ \t]+[A-Za-z_][A-Za-z0-9_]*)*)[ \t]*\)"
+        r"[ \t]+(?P<name>[A-Za-z_][A-Za-z0-9_]*)[ \t]*\(",
+        header,
+    )
+    if match is None:
+        return []
+    return [match.group("token")]
+
+
 def mine_candidates(
     source: bytes,
     unresolved_sample_ids: list[str],
@@ -266,6 +350,25 @@ def mine_candidates(
                     "candidate_class": "trailing_parameter_annotation",
                     "replacement_candidates": list(entry["replacement_candidates"]),
                 })
+        if "post_signature_annotation" in enabled:
+            entry = enabled["post_signature_annotation"]
+            for token in post_signature_annotation_tokens(region):
+                found.setdefault(token, {
+                    "token": token,
+                    "candidate_class": "post_signature_annotation",
+                    "replacement_candidates": list(entry["replacement_candidates"]),
+                })
+        if "function_like_return_wrapper" in enabled:
+            entry = enabled["function_like_return_wrapper"]
+            template = entry.get("define_template")
+            if template != "{token}(x)=x":
+                raise ValueError("unsupported function-like return wrapper define template")
+            for token in function_like_return_wrapper_tokens(region):
+                found.setdefault(token, {
+                    "token": token,
+                    "candidate_class": "function_like_return_wrapper",
+                    "define_candidates": [template.format(token=token)],
+                })
 
     max_candidates = int(policy.get("max_candidates_per_view", 12))
     return [found[token] for token in sorted(found)][:max_candidates]
@@ -308,7 +411,12 @@ def define_preamble(defines: list[str]) -> bytes:
     lines: list[str] = []
     for define_value in sorted(defines):
         token, separator, replacement = define_value.partition("=")
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", token):
+        object_like = re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", token)
+        function_like = re.fullmatch(
+            r"([A-Za-z_][A-Za-z0-9_]*)\(([A-Za-z_][A-Za-z0-9_]*)\)",
+            token,
+        )
+        if object_like is None and function_like is None:
             raise ValueError(f"invalid compatibility define token: {token!r}")
         line = f"#define {token}"
         if separator:
@@ -500,7 +608,7 @@ def discover_rows_batched(
                 "probe_count": 0,
             }
             continue
-        chosen = [definition(c["token"], c["replacement_candidates"][0]) for c in candidates]
+        chosen = [candidate_primary_define(c) for c in candidates]
         states[view_id] = {
             "candidates": candidates,
             "required": list(chosen),
@@ -640,7 +748,7 @@ def discover_rows_batched(
                 continue
             evidence_by_define: dict[str, dict[str, Any]] = {}
             for candidate in state["candidates"]:
-                preferred = definition(candidate["token"], candidate["replacement_candidates"][0])
+                preferred = candidate_primary_define(candidate)
                 if preferred in state["required"]:
                     evidence_by_define[preferred] = {
                         "token": candidate["token"],
