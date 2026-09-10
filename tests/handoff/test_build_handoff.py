@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-MODULE_PATH = Path(__file__).resolve().parents[3] / "scripts/build_handoff.py"
+MODULE_PATH = Path(__file__).resolve().parents[2] / "scripts/build_handoff.py"
 spec = importlib.util.spec_from_file_location("build_handoff", MODULE_PATH)
 assert spec and spec.loader
 m = importlib.util.module_from_spec(spec)
@@ -17,7 +17,7 @@ sys.modules[spec.name] = m
 spec.loader.exec_module(m)
 
 
-class HandoffTests(unittest.TestCase):
+class BuildHandoffTests(unittest.TestCase):
     def make_workspace(self, root: Path) -> tuple[Path, Path, Path]:
         workspace = root / "workspace"
         data = workspace / "data"

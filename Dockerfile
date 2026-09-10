@@ -46,10 +46,7 @@ ENV PATH="${JOERN_HOME}:${PATH}"
 WORKDIR /workspace
 COPY . /workspace
 
-RUN chmod +x \
-      scripts/setup_toolchain.sh \
-      tests/joern/scripts/*.sh \
-      tests/statement_extractor/scripts/*.sh
+RUN chmod +x scripts/setup_toolchain.sh
 
 RUN INSTALL_JAVA=0 \
     WRITE_CONFIG=0 \

@@ -58,7 +58,8 @@ JOERN_PARSE_FULL_CHUNK_SIZE ?= 10000
 JOERN_PARSE_WORKERS ?= 1
 JOERN_SCRATCH_ROOT ?= artifacts
 
-.PHONY: check unit smoke golden determinism probe statement-golden statement-determinism update-statement-golden \
+.PHONY: joern-environment joern-unit joern-smoke joern-check joern-golden update-joern-golden joern-determinism joern-qualification \
+	statement-unit statement-check statement-golden statement-determinism update-statement-golden statement-qualification qualification unit \
 	primevul-release check-primevul-release primevul-v01-release check-primevul-v01-release \
 	primevul-adapt check-primevul-adapt primevul-file-contents-sync primevul-file-contents-manifest \
 	check-primevul-file-contents-manifest primevul-source-context check-primevul-source-context \
@@ -89,35 +90,68 @@ JOERN_SCRATCH_ROOT ?= artifacts
 	primevul-ingest check-primevul-ingest primevul-macro \
 	check-primevul-macro all clean
 
-check:
-	tests/joern/scripts/check_environment.sh
+# Joern qualification
+joern-environment:
+	python3 tests/joern/scripts/check_environment.py
+
+joern-unit:
+	python3 -m unittest discover -s tests/joern/scripts -p 'test_*.py'
+
+joern-smoke:
+	python3 tests/joern/scripts/run_headless_smoke.py
+
+joern-check:
+	python3 tests/joern/scripts/joern_fixture_suite.py
+
+joern-determinism:
+	python3 tests/joern/scripts/run_determinism.py
+
+update-joern-golden:
+	@test -n "$(CANDIDATE)" || { echo "CANDIDATE is required; run make joern-check first" >&2; exit 2; }
+	python3 tests/joern/scripts/run_golden.py --update --candidate "$(CANDIDATE)"
+
+joern-golden:
+	python3 tests/joern/scripts/run_golden.py
+
+joern-qualification:
+	$(MAKE) joern-environment
+	$(MAKE) joern-unit
+	$(MAKE) joern-smoke
+	$(MAKE) joern-golden
+	$(MAKE) joern-determinism
+
+# Statement-extractor qualification
+statement-unit:
+	python3 -m unittest discover -s tests/statement_extractor/scripts -p 'test_*.py'
+
+statement-check:
+	python3 tests/statement_extractor/scripts/statement_fixture_suite.py
+
+statement-determinism:
+	python3 tests/statement_extractor/scripts/statement_determinism.py
+
+update-statement-golden:
+	@test -n "$(CANDIDATE)" || { echo "CANDIDATE is required; run make statement-check first" >&2; exit 2; }
+	python3 tests/statement_extractor/scripts/statement_golden.py --update --candidate "$(CANDIDATE)"
+
+statement-golden:
+	python3 tests/statement_extractor/scripts/statement_golden.py
+
+statement-qualification:
+	$(MAKE) statement-unit
+	$(MAKE) statement-golden
+	$(MAKE) statement-determinism
+
+qualification:
+	$(MAKE) joern-qualification
+	$(MAKE) statement-qualification
 
 unit:
 	python3 -m unittest discover -s tests/joern/scripts -p 'test_*.py'
-# 	python3 -m unittest discover -s tests/joern/migrations -p 'test_*.py'
 	python3 -m unittest discover -s tests/adapter -p 'test_*.py'
 	python3 -m unittest discover -s tests/source -p 'test_*.py'
 	python3 -m unittest discover -s tests/macro -p 'test_*.py'
-
-smoke:
-	tests/joern/scripts/run_headless_smoke.sh
-
-golden:
-	tests/joern/scripts/run_golden.sh
-
-determinism:
-	tests/joern/scripts/run_determinism.sh
-
-probe:
-	tests/statement_extractor/scripts/run_probe.sh
-
-statement-golden: probe
-
-statement-determinism:
-	tests/statement_extractor/scripts/run_statement_determinism.sh
-
-update-statement-golden:
-	STATEMENT_UPDATE_GOLDEN=1 tests/statement_extractor/scripts/run_probe.sh
+	python3 -m unittest discover -s tests/handoff -p 'test_*.py'
 
 
 primevul-release:
@@ -538,9 +572,6 @@ check-primevul-macro:
 	$(MAKE) check-primevul-macro-target-presence
 	$(MAKE) check-primevul-macro-environment-audit
 	$(MAKE) check-primevul-macro-view-sat-select
-
-all:
-	tests/joern/scripts/run_all.sh
 
 clean:
 	rm -rf artifacts/*
