@@ -25,14 +25,21 @@ COMPATIBILITY_ARTIFACT = {"name": "parser_compatibility_discovery", "version": 4
 APPLICATION_POLICY = {"name": "discovered_parser_compatibility_application", "version": 1}
 
 
+COMMENT_LITERAL_RE = re.compile(
+    r"//[^\n]*|/\*.*?\*/|R\"([^ ()\\\t\r\n]{0,16})\(.*?\)\1\""
+    r"|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'",
+    re.DOTALL,
+)
+IDENTIFIER_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
+LIFECYCLE_TOKEN_RE = re.compile(
+    r"^[ \t]*#[ \t]*(?:define|undef)[ \t]+([A-Za-z_][A-Za-z0-9_]*)\b",
+    re.MULTILINE,
+)
+
+
 def strip_comments_and_literals(source: bytes) -> str:
     text = source.decode("utf-8", errors="ignore")
-    pattern = re.compile(
-        r"//[^\n]*|/\*.*?\*/|R\"([^ ()\\\t\r\n]{0,16})\(.*?\)\1\""
-        r"|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'",
-        re.DOTALL,
-    )
-    return pattern.sub(" ", text)
+    return COMMENT_LITERAL_RE.sub(" ", text)
 
 
 def load_view_ids(path: Path | None) -> set[str] | None:
@@ -79,16 +86,18 @@ def load_compatibility(path: Path, dataset: str) -> tuple[list[dict[str, str]], 
 
 
 def define_constraints(source: bytes, definitions: list[dict[str, str]]) -> tuple[list[str], list[str]]:
-    stripped = strip_comments_and_literals(source)
     raw = source.decode("utf-8", errors="ignore")
+    stripped = COMMENT_LITERAL_RE.sub(" ", raw)
+    identifiers = set(IDENTIFIER_RE.findall(stripped))
+    lifecycle_tokens = set(LIFECYCLE_TOKEN_RE.findall(raw))
+
     required: list[str] = []
     blocked: list[str] = []
     for entry in definitions:
         token, define = entry["token"], entry["define"]
-        lifecycle = rf"(?m)^[ \t]*#[ \t]*(?:define|undef)[ \t]+{re.escape(token)}\b"
-        if re.search(lifecycle, raw):
+        if token in lifecycle_tokens:
             blocked.append(define)
-        elif re.search(rf"\b{re.escape(token)}\b", stripped):
+        elif token in identifiers:
             required.append(define)
     return required, blocked
 

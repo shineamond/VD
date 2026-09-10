@@ -119,6 +119,31 @@ class DeriveParserInputUpdatesTests(unittest.TestCase):
         self.assertEqual(required, [])
         self.assertEqual(blocked, ["PJ_DEF(x)=x"])
 
+    def test_comments_and_literals_do_not_require_defines(self) -> None:
+        required, blocked = m.define_constraints(
+            b"/* IN */ const char *s = \"OUT\"; // FLAG\nint f(void);\n",
+            [
+                {"token": "IN", "define": "IN"},
+                {"token": "OUT", "define": "OUT"},
+                {"token": "FLAG", "define": "FLAG"},
+            ],
+        )
+        self.assertEqual(required, [])
+        self.assertEqual(blocked, [])
+
+    def test_constraint_output_preserves_definition_order(self) -> None:
+        definitions = [
+            {"token": "ZED", "define": "ZED=1"},
+            {"token": "ALPHA", "define": "ALPHA"},
+            {"token": "MID", "define": "MID(x)=x"},
+        ]
+        required, blocked = m.define_constraints(
+            b"#define ALPHA 1\nint f(ZED value, MID(int) other);\n",
+            definitions,
+        )
+        self.assertEqual(required, ["ZED=1", "MID(x)=x"])
+        self.assertEqual(blocked, ["ALPHA"])
+
     def test_source_lifecycle_blocks_discovered_define(self) -> None:
         required, blocked = m.define_constraints(
             b"#define IN const\nvoid f(IN int *x);\n",
