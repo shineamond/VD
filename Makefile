@@ -52,6 +52,7 @@ PRIMEVUL_PARSER_INPUT_UPDATES_FULL_COMPATIBILITY ?= $(DATA_ROOT)/processed/prime
 PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY ?= $(DATA_ROOT)/processed/primevul/parse_method_full_delta_plan_compatibility
 PRIMEVUL_PARSE_METHOD_FULL_DELTA_COMPATIBILITY ?= $(DATA_ROOT)/processed/primevul/parse_method_full_delta_compatibility
 PRIMEVUL_METHOD_RESULTS_FULL ?= $(DATA_ROOT)/processed/primevul/method_results_full
+PRIMEVUL_STATEMENT_EXTRACTION_PLAN ?= $(DATA_ROOT)/processed/primevul/statement_extraction_plan
 
 JOERN_PARSE_REPRESENTATIVE_CHUNK_SIZE ?= 64
 JOERN_PARSE_FULL_CHUNK_SIZE ?= 10000
@@ -87,6 +88,7 @@ JOERN_SCRATCH_ROOT ?= artifacts
 	primevul-prepare-parse-method-full-delta-compatibility check-primevul-prepare-parse-method-full-delta-compatibility \
 	primevul-parse-method-full-delta-compatibility check-primevul-parse-method-full-delta-compatibility \
 	primevul-finalize-method-results-full check-primevul-finalize-method-results-full \
+	primevul-build-statement-extraction-plan check-primevul-build-statement-extraction-plan \
 	primevul-ingest check-primevul-ingest primevul-macro \
 	check-primevul-macro all clean
 
@@ -152,6 +154,7 @@ unit:
 	python3 -m unittest discover -s tests/source -p 'test_*.py'
 	python3 -m unittest discover -s tests/macro -p 'test_*.py'
 	python3 -m unittest discover -s tests/handoff -p 'test_*.py'
+	python3 -m unittest discover -s tests/statement_extractor/scripts -p 'test_*.py'
 
 
 primevul-release:
@@ -539,6 +542,20 @@ check-primevul-finalize-method-results-full:
 	cmp "$(PRIMEVUL_METHOD_RESULTS_FULL)/_COMPLETE.json" "$(PRIMEVUL_METHOD_RESULTS_FULL).check/_COMPLETE.json"
 	rm -rf "$(PRIMEVUL_METHOD_RESULTS_FULL).check"
 	@echo "PrimeVul finalized full METHOD results determinism: PASS"
+
+
+primevul-build-statement-extraction-plan:
+	python3 pipeline/statement_extract/build_extraction_plan.py --source-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --method-results "$(PRIMEVUL_METHOD_RESULTS_FULL)/sample_parse_method_results.jsonl" --parser-inputs-base "$(PRIMEVUL_PARSER_INPUTS_BASE)/parser_input_views.jsonl" --parser-input-updates "$(PRIMEVUL_PARSER_INPUT_UPDATES_FULL_COMPATIBILITY)/parser_input_updates.jsonl" --output-dir "$(PRIMEVUL_STATEMENT_EXTRACTION_PLAN)"
+
+check-primevul-build-statement-extraction-plan:
+	rm -rf "$(PRIMEVUL_STATEMENT_EXTRACTION_PLAN).check"
+	python3 pipeline/statement_extract/build_extraction_plan.py --source-context "$(PRIMEVUL_SOURCE_CONTEXT)/primevul_sample_source_context.jsonl" --method-results "$(PRIMEVUL_METHOD_RESULTS_FULL)/sample_parse_method_results.jsonl" --parser-inputs-base "$(PRIMEVUL_PARSER_INPUTS_BASE)/parser_input_views.jsonl" --parser-input-updates "$(PRIMEVUL_PARSER_INPUT_UPDATES_FULL_COMPATIBILITY)/parser_input_updates.jsonl" --output-dir "$(PRIMEVUL_STATEMENT_EXTRACTION_PLAN).check"
+	cmp "$(PRIMEVUL_STATEMENT_EXTRACTION_PLAN)/eligible_samples.jsonl" "$(PRIMEVUL_STATEMENT_EXTRACTION_PLAN).check/eligible_samples.jsonl"
+	cmp "$(PRIMEVUL_STATEMENT_EXTRACTION_PLAN)/exclusions.jsonl" "$(PRIMEVUL_STATEMENT_EXTRACTION_PLAN).check/exclusions.jsonl"
+	cmp "$(PRIMEVUL_STATEMENT_EXTRACTION_PLAN)/summary.json" "$(PRIMEVUL_STATEMENT_EXTRACTION_PLAN).check/summary.json"
+	cmp "$(PRIMEVUL_STATEMENT_EXTRACTION_PLAN)/_COMPLETE.json" "$(PRIMEVUL_STATEMENT_EXTRACTION_PLAN).check/_COMPLETE.json"
+	rm -rf "$(PRIMEVUL_STATEMENT_EXTRACTION_PLAN).check"
+	@echo "PrimeVul statement extraction plan determinism: PASS"
 
 
 # Workflow targets intentionally call standalone stages in order.
