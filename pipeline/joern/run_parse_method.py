@@ -31,8 +31,8 @@ except ModuleNotFoundError:
     from pipeline.artifact_io import compact_json_bytes, iter_jsonl, pretty_json_bytes, sha256_file
 
 
-RUNNER = {"name": "joern_parse_method_runner", "version": 5}
-SCHEMA_VERSION = 2
+RUNNER = {"name": "joern_parse_method_runner", "version": 6}
+SCHEMA_VERSION = 3
 EXECUTION_POLICY = {"name": "compatible_define_union_chunking", "version": 2}
 
 
@@ -424,6 +424,7 @@ def attach_attempt_result(
     *,
     view_id: str,
     selected_frontend: str,
+    selected_chunk_id: str,
     attempts_log: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     for result in recovered:
@@ -433,6 +434,7 @@ def attach_attempt_result(
             {
                 "view_id": view_id,
                 "selected_frontend": selected_frontend,
+                "selected_chunk_id": selected_chunk_id,
                 "parse_attempts": attempts_log,
             }
         )
@@ -440,25 +442,25 @@ def attach_attempt_result(
 
 
 def merge_incomplete_attempts(
-    successful_attempts: list[tuple[dict[str, Any], list[dict[str, Any]]]],
-) -> list[tuple[dict[str, Any], str]]:
+    successful_attempts: list[tuple[dict[str, Any], list[dict[str, Any]], str]],
+) -> list[tuple[dict[str, Any], str, str]]:
     if not successful_attempts:
         raise ValueError("cannot merge without a successful parse attempt")
 
-    last_attempt, last_recovery = successful_attempts[-1]
-    selected: dict[str, tuple[dict[str, Any], str]] = {
-        result["sample_id"]: (result, last_attempt["language"])
+    last_attempt, last_recovery, last_chunk_id = successful_attempts[-1]
+    selected: dict[str, tuple[dict[str, Any], str, str]] = {
+        result["sample_id"]: (result, last_attempt["language"], last_chunk_id)
         for result in last_recovery
     }
     resolved: set[str] = set()
-    for attempt, recovery in successful_attempts:
+    for attempt, recovery, chunk_id in successful_attempts:
         for result in recovery:
             sample_id = result["sample_id"]
             if (
                 result["terminal_status"] == "target_method_resolved"
                 and sample_id not in resolved
             ):
-                selected[sample_id] = (result, attempt["language"])
+                selected[sample_id] = (result, attempt["language"], chunk_id)
                 resolved.add(sample_id)
     return [selected[sample_id] for sample_id in sorted(selected)]
 
@@ -475,12 +477,13 @@ def finalize_exhausted_state(state: dict[str, Any]) -> None:
         return
     merged = merge_incomplete_attempts(state["successful_attempts"])
     output: list[dict[str, Any]] = []
-    for result, selected_frontend in merged:
+    for result, selected_frontend, selected_chunk_id in merged:
         output.extend(
             attach_attempt_result(
                 [result],
                 view_id=row["view_id"],
                 selected_frontend=selected_frontend,
+                selected_chunk_id=selected_chunk_id,
                 attempts_log=state["attempts_log"],
             )
         )
@@ -741,7 +744,8 @@ def grouped_parse_views(
                     if required_defines:
                         log["frontend_defines"] = required_defines
                     state["attempts_log"].append(log)
-                    state["successful_attempts"].append((attempt, recovered))
+                    selected_chunk_id = chunk_result["chunk_record"]["chunk_id"]
+                    state["successful_attempts"].append((attempt, recovered, selected_chunk_id))
                     state["next_attempt"] += 1
                     fallback_allowed = (
                         row.get("frontend_resolution", {}).get("resolution")
@@ -759,6 +763,7 @@ def grouped_parse_views(
                             recovered,
                             view_id=row["view_id"],
                             selected_frontend=language,
+                            selected_chunk_id=selected_chunk_id,
                             attempts_log=state["attempts_log"],
                         )
                         state["done"] = True
@@ -787,10 +792,11 @@ def write_artifact(
     selection_mode: str,
     dataset: str,
     execution: dict[str, Any],
+    run_dir: Path,
+    chunks_manifest: list[dict[str, Any]],
 ) -> None:
     if output_dir.exists():
         raise FileExistsError(output_dir)
-
     staging = output_dir.with_name(output_dir.name + ".tmp")
     if staging.exists():
         shutil.rmtree(staging)
@@ -798,8 +804,7 @@ def write_artifact(
 
     digest = hashlib.sha256()
     counts: Counter[str] = Counter()
-    results_path = staging / "sample_parse_method_results.jsonl"
-    with results_path.open("wb") as handle:
+    with (staging / "sample_parse_method_results.jsonl").open("wb") as handle:
         for row in sorted(rows, key=lambda row: (row["view_id"], row["sample_id"])):
             payload = compact_json_bytes(row)
             handle.write(payload)
@@ -807,6 +812,47 @@ def write_artifact(
             counts[row["terminal_status"]] += 1
         handle.flush()
         os.fsync(handle.fileno())
+
+    cpg_dir = staging / "cpg"
+    cpg_dir.mkdir()
+    cpg_index_digest = hashlib.sha256()
+    cpg_index_rows: list[dict[str, Any]] = []
+    total_cpg_bytes = 0
+    for chunk in sorted(chunks_manifest, key=lambda item: item["chunk_id"]):
+        if not chunk.get("parse_ok"):
+            continue
+        chunk_id = chunk["chunk_id"]
+        source = run_dir / "chunks" / chunk_id / "cpg.bin"
+        if not source.is_file() or source.stat().st_size == 0:
+            raise FileNotFoundError(f"missing successful chunk CPG: {source}")
+        target = cpg_dir / f"{chunk_id}.bin"
+        shutil.copy2(source, target)
+        size_bytes = target.stat().st_size
+        total_cpg_bytes += size_bytes
+        cpg_index_rows.append({
+            **chunk,
+            "cpg_path": f"cpg/{target.name}",
+            "cpg_sha256": sha256_file(target),
+            "cpg_size_bytes": size_bytes,
+        })
+
+    with (staging / "cpg_index.jsonl").open("wb") as handle:
+        for row in cpg_index_rows:
+            payload = compact_json_bytes(row)
+            handle.write(payload)
+            cpg_index_digest.update(payload)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+    successful_chunk_ids = {row["chunk_id"] for row in cpg_index_rows}
+    missing_selected_chunks = sorted({
+        row["selected_chunk_id"] for row in rows
+        if row.get("selected_chunk_id") is not None
+    } - successful_chunk_ids)
+    if missing_selected_chunks:
+        raise ValueError(
+            f"results reference non-durable CPG chunks: {missing_selected_chunks[:5]}"
+        )
 
     summary = {
         "schema_version": SCHEMA_VERSION,
@@ -829,12 +875,18 @@ def write_artifact(
             "parse_chunks": execution["parse_chunks"],
             "parse_success_chunks": execution["parse_success_chunks"],
             "inventory_runs": execution["inventory_runs"],
+            "durable_cpg_chunks": len(cpg_index_rows),
+            "durable_cpg_bytes": total_cpg_bytes,
         },
         "artifacts": {
             "sample_parse_method_results.jsonl": {
                 "rows": len(rows),
                 "sha256": digest.hexdigest(),
-            }
+            },
+            "cpg_index.jsonl": {
+                "rows": len(cpg_index_rows),
+                "sha256": cpg_index_digest.hexdigest(),
+            },
         },
     }
     if selection_mode in {"representative_view_ids", "explicit_view_ids"}:
@@ -847,6 +899,7 @@ def write_artifact(
         "artifact": RUNNER,
         "summary_sha256": hashlib.sha256(summary_bytes).hexdigest(),
         "results_sha256": digest.hexdigest(),
+        "cpg_index_sha256": cpg_index_digest.hexdigest(),
     }
     (staging / "_COMPLETE.json").write_bytes(pretty_json_bytes(complete))
     os.replace(staging, output_dir)
@@ -982,6 +1035,8 @@ def main() -> None:
         selection_mode,
         dataset,
         execution,
+        run_dir,
+        chunks_manifest,
     )
 
 

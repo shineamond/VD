@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 import tempfile
 import threading
@@ -25,6 +26,7 @@ class RunParseMethodTests(unittest.TestCase):
                     {"sample_id": "s1", "terminal_status": "target_method_resolved"},
                     {"sample_id": "s2", "terminal_status": "target_method_missing"},
                 ],
+                "chunk-c",
             ),
             (
                 {"language": "cpp"},
@@ -32,23 +34,27 @@ class RunParseMethodTests(unittest.TestCase):
                     {"sample_id": "s1", "terminal_status": "target_method_missing"},
                     {"sample_id": "s2", "terminal_status": "target_method_resolved"},
                 ],
+                "chunk-cpp",
             ),
         ]
         merged = m.merge_incomplete_attempts(attempts)
-        by_id = {result["sample_id"]: (result, language) for result, language in merged}
+        by_id = {
+            result["sample_id"]: (result, language, chunk_id)
+            for result, language, chunk_id in merged
+        }
         self.assertEqual(by_id["s1"][0]["terminal_status"], "target_method_resolved")
-        self.assertEqual(by_id["s1"][1], "c")
+        self.assertEqual(by_id["s1"][1:], ("c", "chunk-c"))
         self.assertEqual(by_id["s2"][0]["terminal_status"], "target_method_resolved")
-        self.assertEqual(by_id["s2"][1], "cpp")
+        self.assertEqual(by_id["s2"][1:], ("cpp", "chunk-cpp"))
 
     def test_merge_uses_last_attempt_for_never_resolved_sample(self) -> None:
         attempts = [
-            ({"language": "c"}, [{"sample_id": "s", "terminal_status": "target_method_ambiguous"}]),
-            ({"language": "cpp"}, [{"sample_id": "s", "terminal_status": "target_method_missing"}]),
+            ({"language": "c"}, [{"sample_id": "s", "terminal_status": "target_method_ambiguous"}], "chunk-c"),
+            ({"language": "cpp"}, [{"sample_id": "s", "terminal_status": "target_method_missing"}], "chunk-cpp"),
         ]
         merged = m.merge_incomplete_attempts(attempts)
         self.assertEqual(merged[0][0]["terminal_status"], "target_method_missing")
-        self.assertEqual(merged[0][1], "cpp")
+        self.assertEqual(merged[0][1:], ("cpp", "chunk-cpp"))
 
     def test_grouped_scheduler_parses_same_configuration_once(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -408,6 +414,52 @@ class RunParseMethodTests(unittest.TestCase):
             self.assertEqual(marker.read_text(), "keep")
             self.assertTrue(first.is_dir())
             self.assertTrue(second.is_dir())
+
+
+    def test_write_artifact_promotes_successful_cpg(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_dir = root / "run"
+            chunk_id = "wave_00_c_deadbeef00_00000"
+            chunk_dir = run_dir / "chunks" / chunk_id
+            chunk_dir.mkdir(parents=True)
+            (chunk_dir / "cpg.bin").write_bytes(b"durable-cpg")
+            output = root / "artifact"
+            rows = [{
+                "view_id": "v1",
+                "sample_id": "s1",
+                "terminal_status": "target_method_resolved",
+                "selected_chunk_id": chunk_id,
+            }]
+            execution = {
+                "policy": m.EXECUTION_POLICY,
+                "chunk_size": 64,
+                "parse_chunks": 1,
+                "parse_success_chunks": 1,
+                "inventory_runs": 1,
+                "exhaustive_non_hard_frontends": False,
+            }
+            chunks = [{
+                "chunk_id": chunk_id,
+                "attempt_index": 0,
+                "language": "c",
+                "frontend_defines": [],
+                "blocked_frontend_defines": [],
+                "view_ids": ["v1"],
+                "parse_ok": True,
+            }]
+            m.write_artifact(
+                rows, output, {}, ["v1"], "explicit_view_ids",
+                "primevul", execution, run_dir, chunks,
+            )
+            durable = output / "cpg" / f"{chunk_id}.bin"
+            self.assertEqual(durable.read_bytes(), b"durable-cpg")
+            index = [json.loads(line) for line in (output / "cpg_index.jsonl").read_text().splitlines()]
+            self.assertEqual(index[0]["chunk_id"], chunk_id)
+            self.assertEqual(index[0]["cpg_path"], f"cpg/{chunk_id}.bin")
+            self.assertEqual(index[0]["cpg_sha256"], m.sha256_file(durable))
+            complete = json.loads((output / "_COMPLETE.json").read_text())
+            self.assertEqual(complete["cpg_index_sha256"], m.sha256_file(output / "cpg_index.jsonl"))
 
 
 if __name__ == "__main__":
