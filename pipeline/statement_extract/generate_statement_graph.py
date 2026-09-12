@@ -7,9 +7,16 @@ import re
 from collections import defaultdict, deque
 from pathlib import Path
 
-from statement_graph_utils import (
-    case_for_line, parse_case_labels, read_ast_spans, read_dot, recover_statement_span,
-)
+try:
+    from pipeline.statement_extract.statement_graph_utils import (
+        case_for_line, parse_case_labels, read_ast_spans, read_dot, recover_statement_span,
+    )
+except ModuleNotFoundError:
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from pipeline.statement_extract.statement_graph_utils import (
+        case_for_line, parse_case_labels, read_ast_spans, read_dot, recover_statement_span,
+    )
 
 ABRUPT_TYPES = {"BREAK", "CONTINUE", "GOTO"}
 

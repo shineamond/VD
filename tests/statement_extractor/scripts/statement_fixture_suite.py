@@ -12,10 +12,10 @@ from runtime import (
     capture_toolchain, new_run_dir, parse_cpg, require_executable, require_file, run
 )
 
-PROBE_SC = ROOT / "pipeline/joern/probe_statement_repr.sc"
+PROBE_SC = ROOT / "pipeline/statement_extract/probe_statement_repr.sc"
 PROBE_CASES = ROOT / "tests/statement_extractor/probe_cases.tsv"
 FIXTURES = ROOT / "tests/statement_extractor/fixtures/core"
-GENERATOR = SCRIPT_DIR / "generate_statement_graph.py"
+GENERATOR = ROOT / "pipeline/statement_extract/generate_statement_graph.py"
 
 
 def run_extract(cpg_path: Path, language: str, run_dir: Path) -> None:

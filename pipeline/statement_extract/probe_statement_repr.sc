@@ -7,6 +7,9 @@ case class ProbeCase(
   language: String,
   sourceFile: String,
   methodName: String,
+  methodFullName: Option[String],
+  lineStart: Option[Int],
+  lineEnd: Option[Int],
   purpose: String
 )
 
@@ -49,14 +52,26 @@ def readCases(path: String, language: String): Seq[ProbeCase] =
     .filter(line => line.nonEmpty && !line.startsWith("#"))
     .map { line =>
       val parts = line.split("\\t", -1)
-      if (parts.length != 5) {
-        throw new IllegalArgumentException(
-          s"Expected 5 TSV columns, got ${parts.length}: $line"
-        )
+      parts.length match {
+        case 5 =>
+          ProbeCase(parts(0), parts(1), parts(2), parts(3), None, None, None, parts(4))
+        case 8 =>
+          ProbeCase(
+            parts(0), parts(1), parts(2), parts(3),
+            Option(parts(4)).filter(_.nonEmpty),
+            Try(parts(5).toInt).toOption,
+            Try(parts(6).toInt).toOption,
+            parts(7)
+          )
+        case _ =>
+          throw new IllegalArgumentException(
+            s"Expected 5 or 8 TSV columns, got ${parts.length}: $line"
+          )
       }
-      ProbeCase(parts(0), parts(1), parts(2), parts(3), parts(4))
     }
     .filter(_.language == language)
+
+
 @main def exec(
   cpgPath: String,
   casesTsv: String,
@@ -67,17 +82,26 @@ def readCases(path: String, language: String): Seq[ProbeCase] =
   switchWorkspace(workspaceDir)
   importCpg(cpgPath)
 
-  val allMethods = cpg.method.l
+  val methodsByNameAndFile = cpg.method.l
+    .groupBy(m => (m.name, baseName(m.filename)))
+    .view
+    .mapValues(_.sortBy(m => (m.filename, m.fullName, m.lineNumber.getOrElse(-1))))
+    .toMap
   readCases(casesTsv, language).foreach { testCase =>
     val sourceBase = baseName(testCase.sourceFile)
-    val matches = allMethods
-      .filter(m => m.name == testCase.methodName && baseName(m.filename) == sourceBase)
-      .sortBy(m => (m.filename, m.fullName, m.lineNumber.getOrElse(-1)))
+    val candidates = methodsByNameAndFile.getOrElse((testCase.methodName, sourceBase), Seq.empty)
+    val matches = candidates.filter { m =>
+      testCase.methodFullName.forall(_ == m.fullName) &&
+      testCase.lineStart.forall(value => m.lineNumber.contains(value)) &&
+      testCase.lineEnd.forall(value => m.lineNumberEnd.contains(value))
+    }
 
     if (matches.size != 1) {
       throw new IllegalStateException(
         s"Expected one method for ${testCase.sampleId}, " +
-        s"name=${testCase.methodName}, source=$sourceBase, got ${matches.size}"
+        s"name=${testCase.methodName}, fullName=${testCase.methodFullName}, " +
+        s"source=$sourceBase, lineStart=${testCase.lineStart}, lineEnd=${testCase.lineEnd}, " +
+        s"got ${matches.size} from ${candidates.size} name/file candidates"
       )
     }
 

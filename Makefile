@@ -52,12 +52,16 @@ PRIMEVUL_PARSER_INPUT_UPDATES_FULL_COMPATIBILITY ?= $(DATA_ROOT)/processed/prime
 PRIMEVUL_PARSE_METHOD_FULL_DELTA_PLAN_COMPATIBILITY ?= $(DATA_ROOT)/processed/primevul/parse_method_full_delta_plan_compatibility
 PRIMEVUL_PARSE_METHOD_FULL_DELTA_COMPATIBILITY ?= $(DATA_ROOT)/processed/primevul/parse_method_full_delta_compatibility
 PRIMEVUL_METHOD_RESULTS_FULL ?= $(DATA_ROOT)/processed/primevul/method_results_full
-PRIMEVUL_STATEMENT_EXTRACTION_PLAN ?= $(DATA_ROOT)/processed/primevul/statement_extraction_plan
-
 JOERN_PARSE_REPRESENTATIVE_CHUNK_SIZE ?= 64
 JOERN_PARSE_FULL_CHUNK_SIZE ?= 10000
 JOERN_PARSE_WORKERS ?= 1
 JOERN_SCRATCH_ROOT ?= artifacts
+
+PRIMEVUL_STATEMENT_EXTRACTION_PLAN ?= $(DATA_ROOT)/processed/primevul/statement_extraction_plan
+PRIMEVUL_STATEMENT_GRAPHS_REPRESENTATIVE ?= $(DATA_ROOT)/processed/primevul/statement_graphs_representative
+PRIMEVUL_STATEMENT_GRAPHS_FULL ?= $(DATA_ROOT)/processed/primevul/statement_graphs_full
+STATEMENT_REPRESENTATIVE_PER_PRODUCER ?= 2
+
 
 .PHONY: joern-environment joern-unit joern-smoke joern-check joern-golden update-joern-golden joern-determinism joern-qualification \
 	statement-unit statement-check statement-golden statement-determinism update-statement-golden statement-qualification qualification unit \
@@ -89,6 +93,8 @@ JOERN_SCRATCH_ROOT ?= artifacts
 	primevul-parse-method-full-delta-compatibility check-primevul-parse-method-full-delta-compatibility \
 	primevul-finalize-method-results-full check-primevul-finalize-method-results-full \
 	primevul-build-statement-extraction-plan check-primevul-build-statement-extraction-plan \
+	primevul-extract-statement-representative check-primevul-extract-statement-representative \
+	primevul-extract-statement-full check-primevul-extract-statement-full \
 	primevul-ingest check-primevul-ingest primevul-macro \
 	check-primevul-macro all clean
 
@@ -556,6 +562,32 @@ check-primevul-build-statement-extraction-plan:
 	cmp "$(PRIMEVUL_STATEMENT_EXTRACTION_PLAN)/_COMPLETE.json" "$(PRIMEVUL_STATEMENT_EXTRACTION_PLAN).check/_COMPLETE.json"
 	rm -rf "$(PRIMEVUL_STATEMENT_EXTRACTION_PLAN).check"
 	@echo "PrimeVul statement extraction plan determinism: PASS"
+
+primevul-extract-statement-representative:
+	bash -c 'set -euo pipefail; if [[ -f config/toolchain.env ]]; then source config/toolchain.env; fi; : "$${JOERN_HOME:?JOERN_HOME is required}"; : "$${JOERN_SCRIPT_JVM_ARGS:?JOERN_SCRIPT_JVM_ARGS is required}"; python3 pipeline/statement_extract/run_statement_extraction.py --eligible-samples "$(PRIMEVUL_STATEMENT_EXTRACTION_PLAN)/eligible_samples.jsonl" --baseline-artifact "$(PRIMEVUL_PARSE_METHOD_FULL_BASELINE)" --compatibility-delta-artifact "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_COMPATIBILITY)" --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --joern-home "$$JOERN_HOME" --probe-script pipeline/statement_extract/probe_statement_repr.sc --output-dir "$(PRIMEVUL_STATEMENT_GRAPHS_REPRESENTATIVE)" --scratch-root "$(JOERN_SCRATCH_ROOT)/primevul_statement_representative_work" --representative-per-producer "$(STATEMENT_REPRESENTATIVE_PER_PRODUCER)" --script-jvm-arg=$$JOERN_SCRIPT_JVM_ARGS'
+
+check-primevul-extract-statement-representative:
+	rm -rf "$(PRIMEVUL_STATEMENT_GRAPHS_REPRESENTATIVE).check"
+	bash -c 'set -euo pipefail; if [[ -f config/toolchain.env ]]; then source config/toolchain.env; fi; : "$${JOERN_HOME:?JOERN_HOME is required}"; : "$${JOERN_SCRIPT_JVM_ARGS:?JOERN_SCRIPT_JVM_ARGS is required}"; python3 pipeline/statement_extract/run_statement_extraction.py --eligible-samples "$(PRIMEVUL_STATEMENT_EXTRACTION_PLAN)/eligible_samples.jsonl" --baseline-artifact "$(PRIMEVUL_PARSE_METHOD_FULL_BASELINE)" --compatibility-delta-artifact "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_COMPATIBILITY)" --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --joern-home "$$JOERN_HOME" --probe-script pipeline/statement_extract/probe_statement_repr.sc --output-dir "$(PRIMEVUL_STATEMENT_GRAPHS_REPRESENTATIVE).check" --scratch-root "$(JOERN_SCRATCH_ROOT)/primevul_statement_representative_check_work" --representative-per-producer "$(STATEMENT_REPRESENTATIVE_PER_PRODUCER)" --script-jvm-arg=$$JOERN_SCRIPT_JVM_ARGS'
+	cmp "$(PRIMEVUL_STATEMENT_GRAPHS_REPRESENTATIVE)/results.jsonl" "$(PRIMEVUL_STATEMENT_GRAPHS_REPRESENTATIVE).check/results.jsonl"
+	cmp "$(PRIMEVUL_STATEMENT_GRAPHS_REPRESENTATIVE)/summary.json" "$(PRIMEVUL_STATEMENT_GRAPHS_REPRESENTATIVE).check/summary.json"
+	cmp "$(PRIMEVUL_STATEMENT_GRAPHS_REPRESENTATIVE)/_COMPLETE.json" "$(PRIMEVUL_STATEMENT_GRAPHS_REPRESENTATIVE).check/_COMPLETE.json"
+	diff -qr "$(PRIMEVUL_STATEMENT_GRAPHS_REPRESENTATIVE)/graphs" "$(PRIMEVUL_STATEMENT_GRAPHS_REPRESENTATIVE).check/graphs"
+	rm -rf "$(PRIMEVUL_STATEMENT_GRAPHS_REPRESENTATIVE).check"
+	@echo "PrimeVul representative statement extraction determinism: PASS"
+
+primevul-extract-statement-full:
+	bash -c 'set -euo pipefail; if [[ -f config/toolchain.env ]]; then source config/toolchain.env; fi; : "$${JOERN_HOME:?JOERN_HOME is required}"; : "$${JOERN_SCRIPT_JVM_ARGS:?JOERN_SCRIPT_JVM_ARGS is required}"; python3 pipeline/statement_extract/run_statement_extraction.py --eligible-samples "$(PRIMEVUL_STATEMENT_EXTRACTION_PLAN)/eligible_samples.jsonl" --baseline-artifact "$(PRIMEVUL_PARSE_METHOD_FULL_BASELINE)" --compatibility-delta-artifact "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_COMPATIBILITY)" --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --joern-home "$$JOERN_HOME" --probe-script pipeline/statement_extract/probe_statement_repr.sc --output-dir "$(PRIMEVUL_STATEMENT_GRAPHS_FULL)" --scratch-root "$(JOERN_SCRATCH_ROOT)/primevul_statement_full_work" --script-jvm-arg=$$JOERN_SCRIPT_JVM_ARGS'
+
+check-primevul-extract-statement-full:
+	rm -rf "$(PRIMEVUL_STATEMENT_GRAPHS_FULL).check"
+	bash -c 'set -euo pipefail; if [[ -f config/toolchain.env ]]; then source config/toolchain.env; fi; : "$${JOERN_HOME:?JOERN_HOME is required}"; : "$${JOERN_SCRIPT_JVM_ARGS:?JOERN_SCRIPT_JVM_ARGS is required}"; python3 pipeline/statement_extract/run_statement_extraction.py --eligible-samples "$(PRIMEVUL_STATEMENT_EXTRACTION_PLAN)/eligible_samples.jsonl" --baseline-artifact "$(PRIMEVUL_PARSE_METHOD_FULL_BASELINE)" --compatibility-delta-artifact "$(PRIMEVUL_PARSE_METHOD_FULL_DELTA_COMPATIBILITY)" --materialized-dir "$(PRIMEVUL_MACRO_MATERIALIZED_H4_A1)" --joern-home "$$JOERN_HOME" --probe-script pipeline/statement_extract/probe_statement_repr.sc --output-dir "$(PRIMEVUL_STATEMENT_GRAPHS_FULL).check" --scratch-root "$(JOERN_SCRATCH_ROOT)/primevul_statement_full_check_work" --script-jvm-arg=$$JOERN_SCRIPT_JVM_ARGS'
+	cmp "$(PRIMEVUL_STATEMENT_GRAPHS_FULL)/results.jsonl" "$(PRIMEVUL_STATEMENT_GRAPHS_FULL).check/results.jsonl"
+	cmp "$(PRIMEVUL_STATEMENT_GRAPHS_FULL)/summary.json" "$(PRIMEVUL_STATEMENT_GRAPHS_FULL).check/summary.json"
+	cmp "$(PRIMEVUL_STATEMENT_GRAPHS_FULL)/_COMPLETE.json" "$(PRIMEVUL_STATEMENT_GRAPHS_FULL).check/_COMPLETE.json"
+	diff -qr "$(PRIMEVUL_STATEMENT_GRAPHS_FULL)/graphs" "$(PRIMEVUL_STATEMENT_GRAPHS_FULL).check/graphs"
+	rm -rf "$(PRIMEVUL_STATEMENT_GRAPHS_FULL).check"
+	@echo "PrimeVul full statement extraction determinism: PASS"
 
 
 # Workflow targets intentionally call standalone stages in order.
