@@ -64,7 +64,8 @@ STATEMENT_REPRESENTATIVE_PER_PRODUCER ?= 2
 
 
 .PHONY: joern-environment joern-unit joern-smoke joern-check joern-golden update-joern-golden joern-determinism joern-qualification \
-	statement-unit statement-check statement-golden statement-determinism update-statement-golden statement-qualification qualification unit \
+	statement-unit statement-base-check statement-base-golden statement-base-determinism update-statement-base-golden \
+	statement-regression-check statement-regression-golden statement-regression-determinism update-statement-regression-golden statement-qualification qualification unit \
 	primevul-release check-primevul-release primevul-v01-release check-primevul-v01-release \
 	primevul-adapt check-primevul-adapt primevul-file-contents-sync primevul-file-contents-manifest \
 	check-primevul-file-contents-manifest primevul-source-context check-primevul-source-context \
@@ -132,23 +133,38 @@ joern-qualification:
 statement-unit:
 	python3 -m unittest discover -s tests/statement_extractor/scripts -p 'test_*.py'
 
-statement-check:
-	python3 tests/statement_extractor/scripts/statement_fixture_suite.py
+statement-base-check:
+	python3 tests/statement_extractor/scripts/statement_base_fixture_suite.py
 
-statement-determinism:
-	python3 tests/statement_extractor/scripts/statement_determinism.py
+statement-base-determinism:
+	python3 tests/statement_extractor/scripts/statement_base_determinism.py
 
-update-statement-golden:
-	@test -n "$(CANDIDATE)" || { echo "CANDIDATE is required; run make statement-check first" >&2; exit 2; }
-	python3 tests/statement_extractor/scripts/statement_golden.py --update --candidate "$(CANDIDATE)"
+update-statement-base-golden:
+	@test -n "$(CANDIDATE)" || { echo "CANDIDATE is required; run make statement-base-check first" >&2; exit 2; }
+	python3 tests/statement_extractor/scripts/statement_base_golden.py --update --candidate "$(CANDIDATE)"
 
-statement-golden:
-	python3 tests/statement_extractor/scripts/statement_golden.py
+statement-base-golden:
+	python3 tests/statement_extractor/scripts/statement_base_golden.py
+
+statement-regression-check:
+	python3 tests/statement_extractor/scripts/statement_regression_fixture_suite.py
+
+statement-regression-determinism:
+	python3 tests/statement_extractor/scripts/statement_regression_determinism.py
+
+update-statement-regression-golden:
+	@test -n "$(CANDIDATE)" || { echo "CANDIDATE is required; run make statement-regression-check first" >&2; exit 2; }
+	python3 tests/statement_extractor/scripts/statement_regression_golden.py --update --candidate "$(CANDIDATE)"
+
+statement-regression-golden:
+	python3 tests/statement_extractor/scripts/statement_regression_golden.py
 
 statement-qualification:
 	$(MAKE) statement-unit
-	$(MAKE) statement-golden
-	$(MAKE) statement-determinism
+	$(MAKE) statement-base-golden
+	$(MAKE) statement-base-determinism
+	$(MAKE) statement-regression-golden
+	$(MAKE) statement-regression-determinism
 
 qualification:
 	$(MAKE) joern-qualification

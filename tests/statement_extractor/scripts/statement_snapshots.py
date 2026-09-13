@@ -7,7 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-SUITE_NAME = "statement_extractor_golden"
+SUITE_NAME = "statement_extractor_base_golden"
 MANIFEST_SCHEMA_VERSION = 1
 GRAPH_SCHEMA_VERSION = 4
 JOERN_VERSION = "4.0.579"
@@ -63,7 +63,8 @@ def validate_candidate(candidate: Path, cases: list[dict[str, str]]) -> None:
 
 
 def build_manifest(
-    candidate: Path, cases: list[dict[str, str]], fixtures: Path
+    candidate: Path, cases: list[dict[str, str]], fixtures: Path,
+    suite_name: str = SUITE_NAME,
 ) -> dict:
     entries = []
     for case in cases:
@@ -76,7 +77,7 @@ def build_manifest(
         })
     return {
         "manifest_schema_version": MANIFEST_SCHEMA_VERSION,
-        "suite": SUITE_NAME,
+        "suite": suite_name,
         "joern_version": JOERN_VERSION,
         "graph_schema_version": GRAPH_SCHEMA_VERSION,
         "case_count": len(entries),
@@ -122,25 +123,31 @@ def require_initialized(golden: Path) -> None:
         raise SystemExit(f"Statement golden is not initialized: {'; '.join(problems)}")
 
 
-def check(candidate: Path, golden: Path, cases_path: Path, fixtures: Path) -> None:
+def check(
+    candidate: Path, golden: Path, cases_path: Path, fixtures: Path,
+    suite_name: str = SUITE_NAME,
+) -> None:
     cases = load_cases(cases_path)
     validate_candidate(candidate, cases)
     require_initialized(golden)
     manifest_path = golden / "manifest.json"
     graphs_path = golden / "graphs"
     expected_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    actual_manifest = build_manifest(candidate, cases, fixtures)
+    actual_manifest = build_manifest(candidate, cases, fixtures, suite_name)
     if expected_manifest != actual_manifest:
         print("Statement golden manifest mismatch", file=sys.stderr)
         raise SystemExit(1)
     compare(graphs_path, candidate)
-    print(f"Statement golden check: PASS ({SUITE_NAME})")
+    print(f"Statement golden check: PASS ({suite_name})")
 
 
-def promote(candidate: Path, golden: Path, cases_path: Path, fixtures: Path) -> None:
+def promote(
+    candidate: Path, golden: Path, cases_path: Path, fixtures: Path,
+    suite_name: str = SUITE_NAME,
+) -> None:
     cases = load_cases(cases_path)
     validate_candidate(candidate, cases)
-    manifest = build_manifest(candidate, cases, fixtures)
+    manifest = build_manifest(candidate, cases, fixtures, suite_name)
     golden.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=golden.parent) as temp_dir:
         staged = Path(temp_dir) / golden.name

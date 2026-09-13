@@ -1,0 +1,146 @@
+{
+  "abstraction": "statement_ir",
+  "counts": {
+    "cdg_edges": 2,
+    "cfg_edges": 3,
+    "ddg_edges": 4,
+    "nodes": 5
+  },
+  "edges": [
+    {
+      "dst": 3,
+      "label": null,
+      "src": 2,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 2,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 1,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 3,
+      "label": "true",
+      "src": 2,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 4,
+      "label": "false",
+      "src": 2,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 1,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "x"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "x"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "value"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "value"
+      ],
+      "type": "DDG"
+    }
+  ],
+  "method": {
+    "line_end": 7,
+    "line_start": 1,
+    "name": "probe_multiline_macro_condition"
+  },
+  "nodes": [
+    {
+      "code": "int x",
+      "control_type": null,
+      "declared_name": "x",
+      "declared_type": "int",
+      "id": 0,
+      "kind": "parameter",
+      "line_end": 1,
+      "line_start": 1,
+      "scope_depth": 0
+    },
+    {
+      "code": "long value = x;",
+      "control_type": null,
+      "declared_name": "value",
+      "declared_type": "long",
+      "id": 1,
+      "kind": "declaration",
+      "line_end": 2,
+      "line_start": 2,
+      "scope_depth": 0
+    },
+    {
+      "code": "get_version(x) >= VERSION_CONST && value == (MASK_DEFAULT | MASK_PRF)",
+      "control_type": "IF",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 2,
+      "kind": "predicate",
+      "line_end": 4,
+      "line_start": 3,
+      "scope_depth": 0
+    },
+    {
+      "code": "return MASK_SHA | PRF_SHA;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 3,
+      "kind": "return",
+      "line_end": 5,
+      "line_start": 5,
+      "scope_depth": 0
+    },
+    {
+      "code": "return value;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 4,
+      "kind": "return",
+      "line_end": 6,
+      "line_start": 6,
+      "scope_depth": 0
+    }
+  ],
+  "sample_id": "p39_multiline_macro_condition",
+  "schema_version": 4
+}

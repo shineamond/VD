@@ -37,3 +37,4 @@ p35_pointer_version_change	c	p35_pointer_version_change.c	probe_pointer_version_
 p36_ambiguous_index_join	c	p36_ambiguous_index_join.c	probe_ambiguous_index_join	ambiguous scalar index suppresses must alias memory edge
 p37_memory_full_branch_kill	c	p37_memory_full_branch_kill.c	probe_memory_full_branch_kill	both branch stores kill the incoming memory definition
 p38_memory_branch_readwrite	c	p38_memory_branch_readwrite.c	probe_memory_branch_readwrite	branch read write consumes and replaces memory definition
+p39_multiline_macro_condition	c	p39_multiline_macro_condition.c	probe_multiline_macro_condition	multiline condition with unresolved macro constants

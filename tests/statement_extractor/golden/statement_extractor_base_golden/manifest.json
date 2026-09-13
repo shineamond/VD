@@ -1,5 +1,5 @@
 {
-  "case_count": 38,
+  "case_count": 39,
   "cases": [
     {
       "fixture_sha256": "3c087cb2fd2756d0dfdd4b79e5b80777bd2420dc1271d25fba994c2c3e5ff498",
@@ -342,10 +342,19 @@
       "purpose": "branch read write consumes and replaces memory definition",
       "sample_id": "p38_memory_branch_readwrite",
       "source_file": "p38_memory_branch_readwrite.c"
+    },
+    {
+      "fixture_sha256": "d6d36cc2dddbff8cc0df2fffdf5c6ec747d4e38db34dcfc1f6a0bfb2310119b9",
+      "graph_sha256": "c76b4bdf39ddbfc2ef3142047806214908652fa0a5a7d9184f9775f07d389029",
+      "language": "c",
+      "method_name": "probe_multiline_macro_condition",
+      "purpose": "multiline condition with unresolved macro constants",
+      "sample_id": "p39_multiline_macro_condition",
+      "source_file": "p39_multiline_macro_condition.c"
     }
   ],
   "graph_schema_version": 4,
   "joern_version": "4.0.579",
   "manifest_schema_version": 1,
-  "suite": "statement_extractor_golden"
+  "suite": "statement_extractor_base_golden"
 }

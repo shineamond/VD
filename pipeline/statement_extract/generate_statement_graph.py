@@ -29,12 +29,30 @@ def build_ast(ast_edges):
     return parent, children
 
 
-def source_statement(lines: list[str], start: int) -> tuple[str, int]:
+def authoritative_ast_code(
+    node_id: str, ast_nodes: dict[str, dict],
+    ast_spans: dict[str, dict[str, object]],
+) -> str:
+    """Return lossless CPG CODE without changing analysis-node semantics.
+
+    Joern DOT labels are for display and may abbreviate long code with ``...``.
+    The JSONL probe captures the raw CPG CODE property, so use it only when
+    materializing Statement IR text while leaving DOT-normalized nodes intact
+    for topology, classification, and branch analysis.
+    """
+    raw_code = ast_spans.get(node_id, {}).get("code")
+    if raw_code is not None:
+        return str(raw_code).strip()
+    return str(ast_nodes.get(node_id, {}).get("code") or "").strip()
+
+
+def source_statement(lines: list[str], start: int, end: int | None = None) -> tuple[str, int]:
     text: list[str] = []
     quote = None
     escape = False
     depth = 0
-    for line_no in range(start, len(lines) + 1):
+    stop = min(end if isinstance(end, int) else len(lines), len(lines))
+    for line_no in range(start, stop + 1):
         line = lines[line_no - 1]
         text.append(line.strip())
         for char in line:
@@ -55,7 +73,7 @@ def source_statement(lines: list[str], start: int) -> tuple[str, int]:
                 depth -= 1
             elif char == ";" and depth == 0:
                 return " ".join(text).strip(), line_no
-    return " ".join(text).strip(), start
+    return " ".join(text).strip(), stop if text else start
 
 
 def source_parenthesized_payload(
@@ -164,6 +182,13 @@ def direct_block_child(node_id, parent, ast_nodes):
     return current is not None and ast_nodes.get(current, {}).get("label") == "BLOCK"
 
 
+def source_local(raw):
+    return (
+        raw.get("label") == "LOCAL"
+        and not str(raw.get("code") or "").lstrip().startswith("<unknown>")
+    )
+
+
 def has_ancestor_label(node_id, label, parent, ast_nodes):
     current = parent.get(node_id)
     while current is not None:
@@ -229,6 +254,7 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
     lines = source_path.read_text(encoding="utf-8").splitlines()
     roots: list[dict] = []
     claimed: set[str] = set()
+    predicate_line_ranges: list[tuple[int, int]] = []
 
     for node_id, node in ast_nodes.items():
         if node.get("label") != "PARAM":
@@ -246,7 +272,7 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
             "root": node_id,
             "representative": node_id,
             "kind": "parameter",
-            "code": str(node.get("code") or "").strip(),
+            "code": authoritative_ast_code(node_id, ast_nodes, ast_spans),
             "control_type": None,
             "declared_name": raw.get("name") or None,
             "declared_type": raw.get("type_full_name") or None,
@@ -281,7 +307,7 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
         for index, root_id in enumerate(selected):
             root_node = ast_nodes[root_id]
             kind = "predicate"
-            code = str(root_node.get("code") or "").strip()
+            code = authoritative_ast_code(root_id, ast_nodes, ast_spans)
             representative = root_id
             if control_type == "SWITCH":
                 kind = "switch"
@@ -301,13 +327,20 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
             roots.append({"root": root_id, "representative": representative,
                           "kind": kind, "code": code, "control_type": control_type,
                           "order": ast_spans.get(root_id, {}).get("order")})
+            if kind in {"predicate", "switch"}:
+                predicate_span = recover_statement_span(
+                    root_id, ast_nodes, ast_spans, children,
+                    metadata["line_start"], metadata["line_end"],
+                )
+                if isinstance(predicate_span["line_start"], int) and isinstance(predicate_span["line_end"], int):
+                    predicate_line_ranges.append((predicate_span["line_start"], predicate_span["line_end"]))
             claimed.update(collect_descendants(root_id, children))
             claimed.add(node_id)
 
     local_lines = {
         ast_spans.get(node_id, {}).get("line_start") or node.get("line")
         for node_id, node in ast_nodes.items()
-        if node.get("label") == "LOCAL"
+        if source_local(ast_spans.get(node_id, {}))
     }
     direct_cfg_by_line: dict[int, list[str]] = defaultdict(list)
     for node_id in cfg_ids:
@@ -328,15 +361,19 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
         line_start = ast_spans.get(node_id, {}).get("line_start") or node.get("line")
         if not isinstance(line_start, int):
             continue
+        if label != "RETURN" and any(
+            start <= line_start <= end for start, end in predicate_line_ranges
+        ):
+            continue
         # A line scan stops at the first semicolon. When several statements
         # share a line, reconstruct each one from its direct CFG root instead.
         if line_start not in local_lines and len(direct_cfg_by_line[line_start]) > 1:
-            code = str(node.get("code") or "").strip()
+            code = authoritative_ast_code(node_id, ast_nodes, ast_spans)
             if label != "RETURN" and code and not code.endswith(";"):
                 code += ";"
             line_end = line_start
         else:
-            code, line_end = source_statement(lines, line_start)
+            code, line_end = source_statement(lines, line_start, metadata["line_end"])
         kind = "return" if label == "RETURN" else (
             "declaration" if line_start in local_lines else "statement"
         )
@@ -354,7 +391,7 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
     for node_id, node in ast_nodes.items():
         line = ast_spans.get(node_id, {}).get("line_start") or node.get("line")
         if (
-            node.get("label") == "LOCAL"
+            source_local(ast_spans.get(node_id, {}))
             and isinstance(line, int)
             and direct_block_child(node_id, parent, ast_nodes)
             and line not in represented_declaration_lines
@@ -367,7 +404,7 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
             raw_id,
         ))
         root_id = ordered_locals[0]
-        code, line_end = source_statement(lines, line_start)
+        code, line_end = source_statement(lines, line_start, metadata["line_end"])
         raw = ast_spans.get(root_id, {})
         roots.append({
             "root": root_id,
@@ -431,6 +468,8 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
             metadata["line_start"], metadata["line_end"],
         )
         line_end = row.get("forced_line_end") or span["line_end"]
+        if isinstance(line_end, int):
+            line_end = min(line_end, metadata["line_end"])
         node = {
             "id": index,
             "raw_id": row["representative"],
@@ -450,7 +489,7 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
             line = span["line_start"]
             locals_on_line = [
                 raw for raw in ast_spans.values()
-                if raw.get("label") == "LOCAL" and raw.get("line_start") == line
+                if source_local(raw) and raw.get("line_start") == line
             ]
             if locals_on_line:
                 local = sorted(locals_on_line, key=lambda item: str(item.get("raw_id")))[0]
@@ -675,7 +714,7 @@ def declaration_owners(nodes, ast_nodes, ast_spans):
         if node["kind"] in {"declaration", "for_init"} and isinstance(node["line_start"], int):
             declarations_by_line[node["line_start"]].append(node["raw_id"])
     for raw_id, raw in ast_spans.items():
-        if raw.get("label") != "LOCAL":
+        if not source_local(raw):
             continue
         owners = declarations_by_line.get(raw.get("line_start"), [])
         if len(owners) == 1:

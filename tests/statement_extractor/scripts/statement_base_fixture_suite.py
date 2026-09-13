@@ -1,35 +1,17 @@
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
-SCRIPT_DIR = Path(__file__).resolve().parent
-ROOT = SCRIPT_DIR.parents[2]
-sys.path.insert(0, str(ROOT / "tests/joern/scripts"))
-from runtime import (
-    JOERN, JOERN_PARSE, JOERN_SCRIPT_JVM_ARGS,
-    capture_toolchain, new_run_dir, parse_cpg, require_executable, require_file, run
-)
+from statement_fixture_runner import ROOT, run_fixture_suite
 
 PROBE_SC = ROOT / "pipeline/statement_extract/probe_statement_repr.sc"
-PROBE_CASES = ROOT / "tests/statement_extractor/probe_cases.tsv"
-FIXTURES = ROOT / "tests/statement_extractor/fixtures/core"
+BASE_CASES = ROOT / "tests/statement_extractor/cases/base.tsv"
+FIXTURES = ROOT / "tests/statement_extractor/fixtures/base"
 GENERATOR = ROOT / "pipeline/statement_extract/generate_statement_graph.py"
 
 
-def run_extract(cpg_path: Path, language: str, run_dir: Path) -> None:
-    isolate = run_dir / f"isolate-{language}"
-    scratch, home, tmp, workspace = [isolate / name for name in ("scratch", "home", "tmp", "workspace")]
-    for path in (scratch, home, tmp, workspace, run_dir / "raw"):
-        path.mkdir(parents=True, exist_ok=True)
-    run([JOERN, *JOERN_SCRIPT_JVM_ARGS, "--script", PROBE_SC, "--param", f"cpgPath={cpg_path.resolve()}",
-        "--param", f"casesTsv={PROBE_CASES.resolve()}", "--param", f"outDir={(run_dir / 'raw').resolve()}",
-        "--param", f"workspaceDir={workspace.resolve()}", "--param", f"language={language}"],
-        cwd=scratch, env={"HOME": str(home), "TMPDIR": str(tmp)})
-
-
-def assert_statement_graphs(root: Path) -> None:
+def assert_base_graphs(root: Path) -> None:
     def load(name):
         return json.loads((root / f"{name}.json").read_text(encoding="utf-8"))
 
@@ -50,7 +32,7 @@ def assert_statement_graphs(root: Path) -> None:
                 for e in graph["edges"] if e["type"] == "DDG"}
 
     paths = sorted(root.glob("*.json"))
-    assert len(paths) == 38, len(paths)
+    assert len(paths) == 39, len(paths)
     for path in paths:
         graph = json.loads(path.read_text(encoding="utf-8"))
         assert graph["schema_version"] == 4, path.name
@@ -343,34 +325,39 @@ def assert_statement_graphs(root: Path) -> None:
     assert branch_readwrite_ddg[("*p = 0;", "return *p;")] == ("*p",), branch_readwrite_ddg
     assert branch_readwrite_ddg[("*p += 1;", "return *p;")] == ("*p",), branch_readwrite_ddg
 
-    print("Statement graph assertions: PASS")
+    macro_condition = load("p39_multiline_macro_condition")
+    assert codes(macro_condition) == [
+        "long value = x;",
+        "get_version(x) >= VERSION_CONST && value == (MASK_DEFAULT | MASK_PRF)",
+        "return MASK_SHA | PRF_SHA;",
+        "return value;",
+    ], codes(macro_condition)
+    assert [node["kind"] for node in macro_condition["nodes"]] == [
+        "parameter", "declaration", "predicate", "return", "return",
+    ], macro_condition["nodes"]
+    assert edges(macro_condition, "CFG") == {
+        ("long value = x;", "get_version(x) >= VERSION_CONST && value == (MASK_DEFAULT | MASK_PRF)", None),
+        ("get_version(x) >= VERSION_CONST && value == (MASK_DEFAULT | MASK_PRF)", "return MASK_SHA | PRF_SHA;", "true"),
+        ("get_version(x) >= VERSION_CONST && value == (MASK_DEFAULT | MASK_PRF)", "return value;", "false"),
+    }, edges(macro_condition, "CFG")
+
+    print("Statement base graph assertions: PASS")
 
 
-
-def run_fixture_suite(run_dir: Path | None = None) -> Path:
-    for path in (PROBE_SC, PROBE_CASES, GENERATOR):
-        require_file(path)
-    require_executable(JOERN)
-    require_executable(JOERN_PARSE)
-    run_dir = run_dir.resolve() if run_dir else new_run_dir("statement-fixture-suite")
-    for path in (run_dir / "cpg", run_dir / "raw", run_dir / "summary"):
-        path.mkdir(parents=True, exist_ok=True)
-    parse_cpg(FIXTURES / "c", run_dir / "cpg/c.bin")
-    parse_cpg(FIXTURES / "cpp", run_dir / "cpg/cpp.bin")
-    run_extract(run_dir / "cpg/c.bin", "c", run_dir)
-    run_extract(run_dir / "cpg/cpp.bin", "cpp", run_dir)
-    candidate = run_dir / "summary/statement-candidates"
-    run(["python3", GENERATOR, "--raw", run_dir / "raw", "--fixtures", FIXTURES, "--out-dir", candidate])
-    assert_statement_graphs(candidate)
-    capture_toolchain(run_dir / "toolchain.json")
-    print("Statement fixture suite: PASS")
-    print(f"Artifacts: {run_dir}")
-    print(f"CANDIDATE={candidate}")
-    return candidate
+def run_base_suite(run_dir: Path | None = None) -> Path:
+    return run_fixture_suite(
+        suite_slug="statement-base-suite",
+        cases_tsv=BASE_CASES,
+        fixtures=FIXTURES,
+        languages=("c", "cpp"),
+        candidate_name="statement-base-candidates",
+        assertions=assert_base_graphs,
+        run_dir=run_dir,
+    )
 
 
 def main() -> None:
-    run_fixture_suite()
+    run_base_suite()
 
 
 if __name__ == "__main__":

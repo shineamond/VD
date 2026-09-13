@@ -1,0 +1,18 @@
+{
+  "case_count": 1,
+  "cases": [
+    {
+      "fixture_sha256": "67cbf232cd3285e2fdaec24ea7665a70d4b5c4131bb87e2367553e4f76867258",
+      "graph_sha256": "23122ce0c076a30d487fcb2478acf9a260f64426e444996ba4b869cc2103d5a3",
+      "language": "c",
+      "method_name": "ssl_get_algorithm2",
+      "purpose": "real PrimeVul multiline macro predicate must not create synthetic declaration CFG nodes",
+      "sample_id": "primevul_0",
+      "source_file": "primevul_0.c"
+    }
+  ],
+  "graph_schema_version": 4,
+  "joern_version": "4.0.579",
+  "manifest_schema_version": 1,
+  "suite": "statement_extractor_regression_golden"
+}
