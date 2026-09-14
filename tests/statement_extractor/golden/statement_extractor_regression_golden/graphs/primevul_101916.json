@@ -1,0 +1,504 @@
+{
+  "abstraction": "statement_ir",
+  "counts": {
+    "cdg_edges": 14,
+    "cfg_edges": 14,
+    "ddg_edges": 10,
+    "nodes": 18
+  },
+  "edges": [
+    {
+      "dst": 6,
+      "label": null,
+      "src": 5,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 8,
+      "label": null,
+      "src": 5,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 10,
+      "label": null,
+      "src": 5,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 14,
+      "label": null,
+      "src": 5,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 6,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 7,
+      "label": null,
+      "src": 6,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 9,
+      "label": null,
+      "src": 6,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 11,
+      "label": null,
+      "src": 6,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 12,
+      "label": null,
+      "src": 11,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 13,
+      "label": null,
+      "src": 11,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 16,
+      "label": null,
+      "src": 13,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 17,
+      "label": null,
+      "src": 13,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 15,
+      "label": null,
+      "src": 14,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 16,
+      "label": null,
+      "src": 14,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 4,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 6,
+      "label": "true",
+      "src": 5,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 14,
+      "label": "false",
+      "src": 5,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 5,
+      "label": "false",
+      "src": 6,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 7,
+      "label": "true",
+      "src": 6,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 9,
+      "label": null,
+      "src": 8,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 9,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 11,
+      "label": null,
+      "src": 10,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 12,
+      "label": "true",
+      "src": 11,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 13,
+      "label": "false",
+      "src": 11,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 16,
+      "label": null,
+      "src": 13,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 17,
+      "label": null,
+      "src": 13,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 15,
+      "label": "true",
+      "src": 14,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 16,
+      "label": "false",
+      "src": 14,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 8,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "ctxt"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 10,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "ctxt"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 11,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "ctxt"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 13,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "ctxt"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "name"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 9,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "name"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 14,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "name"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 2,
+      "symbols": [
+        "aid"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 14,
+      "label": null,
+      "src": 2,
+      "symbols": [
+        "aid"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 6,
+      "label": null,
+      "src": 3,
+      "symbols": [
+        "axis"
+      ],
+      "type": "DDG"
+    }
+  ],
+  "method": {
+    "line_end": 35,
+    "line_start": 16,
+    "name": "probe_cfg_projection"
+  },
+  "nodes": [
+    {
+      "code": "ProbeContext *ctxt",
+      "control_type": null,
+      "declared_name": "ctxt",
+      "declared_type": "ProbeContext*",
+      "id": 0,
+      "kind": "parameter",
+      "line_end": 16,
+      "line_start": 16,
+      "scope_depth": 0
+    },
+    {
+      "code": "xmlChar *name",
+      "control_type": null,
+      "declared_name": "name",
+      "declared_type": "xmlChar*",
+      "id": 1,
+      "kind": "parameter",
+      "line_end": 16,
+      "line_start": 16,
+      "scope_depth": 0
+    },
+    {
+      "code": "int aid",
+      "control_type": null,
+      "declared_name": "aid",
+      "declared_type": "int",
+      "id": 2,
+      "kind": "parameter",
+      "line_end": 16,
+      "line_start": 16,
+      "scope_depth": 0
+    },
+    {
+      "code": "int axis",
+      "control_type": null,
+      "declared_name": "axis",
+      "declared_type": "int",
+      "id": 3,
+      "kind": "parameter",
+      "line_end": 16,
+      "line_start": 16,
+      "scope_depth": 0
+    },
+    {
+      "code": "xmlChar *lit = 0;",
+      "control_type": null,
+      "declared_name": "lit",
+      "declared_type": "xmlChar*",
+      "id": 4,
+      "kind": "declaration",
+      "line_end": 18,
+      "line_start": 18,
+      "scope_depth": 0
+    },
+    {
+      "code": "aid && xmlStrEqual(name, (const xmlChar *)\"id\")",
+      "control_type": "IF",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 5,
+      "kind": "predicate",
+      "line_end": 20,
+      "line_start": 20,
+      "scope_depth": 0
+    },
+    {
+      "code": "axis != 0",
+      "control_type": "IF",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 6,
+      "kind": "predicate",
+      "line_end": 21,
+      "line_start": 21,
+      "scope_depth": 1
+    },
+    {
+      "code": "return 1;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 7,
+      "kind": "return",
+      "line_end": 22,
+      "line_start": 22,
+      "scope_depth": 1
+    },
+    {
+      "code": "((*ctxt->cur)) == ' '",
+      "control_type": "WHILE",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 8,
+      "kind": "predicate",
+      "line_end": 23,
+      "line_start": 23,
+      "scope_depth": 1
+    },
+    {
+      "code": "lit = name;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 9,
+      "kind": "statement",
+      "line_end": 24,
+      "line_start": 24,
+      "scope_depth": 1
+    },
+    {
+      "code": "((*ctxt->cur)) == ' '",
+      "control_type": "WHILE",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 10,
+      "kind": "predicate",
+      "line_end": 25,
+      "line_start": 25,
+      "scope_depth": 1
+    },
+    {
+      "code": "CUR != ')'",
+      "control_type": "IF",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 11,
+      "kind": "predicate",
+      "line_end": 26,
+      "line_start": 26,
+      "scope_depth": 1
+    },
+    {
+      "code": "return 2;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 12,
+      "kind": "return",
+      "line_end": 27,
+      "line_start": 27,
+      "scope_depth": 1
+    },
+    {
+      "code": "PUSH(1, lit, 0, 0);",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 13,
+      "kind": "statement",
+      "line_end": 28,
+      "line_start": 28,
+      "scope_depth": 1
+    },
+    {
+      "code": "aid && xmlStrEqual(name, (const xmlChar *)\"key\")",
+      "control_type": "IF",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 14,
+      "kind": "predicate",
+      "line_end": 29,
+      "line_start": 29,
+      "scope_depth": 0
+    },
+    {
+      "code": "return 3;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 15,
+      "kind": "return",
+      "line_end": 30,
+      "line_start": 30,
+      "scope_depth": 1
+    },
+    {
+      "code": "return 4;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 16,
+      "kind": "return",
+      "line_end": 32,
+      "line_start": 32,
+      "scope_depth": 0
+    },
+    {
+      "code": "return 5;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 17,
+      "kind": "return",
+      "line_end": 34,
+      "line_start": 34,
+      "scope_depth": 0
+    }
+  ],
+  "sample_id": "primevul_101916",
+  "schema_version": 4
+}

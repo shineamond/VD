@@ -11,8 +11,11 @@ FIXTURES = ROOT / "tests/statement_extractor/fixtures/regression"
 
 def assert_regression_graphs(root: Path) -> None:
     paths = sorted(root.glob("*.json"))
-    assert [path.stem for path in paths] == ["primevul_0"], paths
-    graph = json.loads(paths[0].read_text(encoding="utf-8"))
+    assert [path.stem for path in paths] == [
+        "primevul_0", "primevul_101916",
+    ], paths
+    graphs = {path.stem: json.loads(path.read_text(encoding="utf-8")) for path in paths}
+    graph = graphs["primevul_0"]
     nodes = {node["id"]: node for node in graph["nodes"]}
     predicate = next(node for node in graph["nodes"] if node["kind"] == "predicate")
     assert predicate["code"] == (
@@ -38,6 +41,43 @@ def assert_regression_graphs(root: Path) -> None:
         ("predicate", "return", "false"),
     }, cfg
     assert graph["counts"]["cfg_edges"] == 3, graph["counts"]
+
+    projection = graphs["primevul_101916"]
+    projection_nodes = {node["id"]: node for node in projection["nodes"]}
+    outer = next(
+        node for node in projection["nodes"]
+        if node["kind"] == "predicate"
+        and 'xmlStrEqual(name, (const xmlChar *)"id")' in node["code"]
+    )
+    outer_cfg = [
+        edge for edge in projection["edges"]
+        if edge["type"] == "CFG" and edge["src"] == outer["id"]
+    ]
+    assert len(outer_cfg) == 2, outer_cfg
+    labeled_targets = {
+        edge["label"]: projection_nodes[edge["dst"]]["code"]
+        for edge in outer_cfg
+    }
+    assert labeled_targets["true"] == "axis != 0", labeled_targets
+    assert 'xmlStrEqual(name, (const xmlChar *)"key")' in labeled_targets["false"], labeled_targets
+    assert set(labeled_targets) == {"true", "false"}, labeled_targets
+    assert not any(
+        node["kind"] == "predicate"
+        and str(node.get("control_type") or "").startswith("PUSH(")
+        for node in projection["nodes"]
+    ), projection["nodes"]
+    push = next(
+        node for node in projection["nodes"]
+        if node["code"] == "PUSH(1, lit, 0, 0);"
+    )
+    assert push["kind"] == "statement", push
+    assert push["control_type"] is None, push
+    push_cfg = [
+        edge for edge in projection["edges"]
+        if edge["type"] == "CFG" and edge["src"] == push["id"]
+    ]
+    assert len(push_cfg) == 2, push_cfg
+    assert all(edge["label"] is None for edge in push_cfg), push_cfg
     assert all(
         node["line_end"] <= graph["method"]["line_end"]
         for node in graph["nodes"]

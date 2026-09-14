@@ -19,6 +19,7 @@ except ModuleNotFoundError:
     )
 
 ABRUPT_TYPES = {"BREAK", "CONTINUE", "GOTO"}
+STRUCTURED_CONTROL_TYPES = {"IF", "WHILE", "FOR", "DO", "SWITCH"}
 
 
 def build_ast(ast_edges):
@@ -288,6 +289,8 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
         control_type = raw_type or control_type
         if control_type in ABRUPT_TYPES:
             continue
+        if control_type not in STRUCTURED_CONTROL_TYPES:
+            continue
         candidates = condition_children(node_id, children, ast_nodes, cfg_ids)
         if not candidates:
             continue
@@ -520,12 +523,14 @@ def nearest_owner(node_id, owners, parent):
     return None
 
 
-def project_cfg(cfg_edges, owners, parent, ast_nodes):
+def project_cfg(cfg_edges, owners, parent, ast_nodes, source_roots):
     adjacency: dict[str, list[str]] = defaultdict(list)
     for src, dst, _ in cfg_edges:
         adjacency[src].append(dst)
     projected = set()
     for raw_src in adjacency:
+        if raw_src not in source_roots:
+            continue
         src_owner = nearest_owner(raw_src, owners, parent)
         if src_owner is None:
             continue
@@ -1145,7 +1150,7 @@ def label_cfg(cfg_edges, nodes, case_labels, parent, children, ast_nodes, ast_sp
         label = None
         if src_node["kind"] == "switch":
             label = case_for_line(case_labels, dst_node["line_start"])
-        elif len(outgoing[src]) > 1:
+        elif src_node["kind"] == "predicate" and len(outgoing[src]) > 1:
             ordered = sorted(outgoing[src], key=lambda raw_id: (
                 by_raw[raw_id]["line_start"] or 10**9,
                 by_raw[raw_id]["code"], raw_id,
@@ -1184,7 +1189,12 @@ def build_graph(sample_dir: Path, fixtures_root: Path):
     case_labels = parse_case_labels(
         source_path, metadata["line_start"], metadata["line_end"]
     )
-    projected_cfg = project_cfg(cfg_edges, owners, parent, ast_nodes)
+    cfg_source_roots = {
+        raw_id for node in nodes for raw_id in node["analysis_roots"]
+    }
+    projected_cfg = project_cfg(
+        cfg_edges, owners, parent, ast_nodes, cfg_source_roots
+    )
     projected_cfg = augment_cfg_with_bare_declarations(
         projected_cfg, nodes, set(cfg_nodes), owners, parent, children,
         ast_nodes, ast_spans,

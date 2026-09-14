@@ -1,5 +1,5 @@
 {
-  "case_count": 1,
+  "case_count": 2,
   "cases": [
     {
       "fixture_sha256": "67cbf232cd3285e2fdaec24ea7665a70d4b5c4131bb87e2367553e4f76867258",
@@ -9,6 +9,15 @@
       "purpose": "real PrimeVul multiline macro predicate must not create synthetic declaration CFG nodes",
       "sample_id": "primevul_0",
       "source_file": "primevul_0.c"
+    },
+    {
+      "fixture_sha256": "6ecf094d9aed9ea9ed74b8cf62788301ca868390f0e06b158f77dad67934fdbf",
+      "graph_sha256": "2b333f662d39a3cc2b7f230742097df65f60138347f2578e1220cc4470e96ac5",
+      "language": "c",
+      "method_name": "probe_cfg_projection",
+      "purpose": "predicate expression descendants must not overproject CFG fanout",
+      "sample_id": "primevul_101916",
+      "source_file": "primevul_101916.c"
     }
   ],
   "graph_schema_version": 4,
