@@ -1065,17 +1065,69 @@ def augment_syntax_dependencies(
                     dependencies[("DDG", src_owner, root)].add(symbol)
 
 
-def enclosing_control(node_id, parent, ast_nodes):
-    current = parent.get(node_id)
+def ast_contains(root_id, node_id, parent):
+    current = node_id
     while current is not None:
-        node = ast_nodes.get(current, {})
-        if node.get("label") == "CONTROL_STRUCTURE":
-            return str(node.get("code") or "")
+        if current == root_id:
+            return True
         current = parent.get(current)
-    return ""
+    return False
 
 
-def label_cfg(cfg_edges, nodes, case_labels, parent, children, ast_nodes):
+def structural_true_target(
+    src, ordered, by_raw, parent, children, ast_nodes, ast_spans,
+):
+    control_id = parent.get(src)
+    if ast_nodes.get(control_id, {}).get("label") != "CONTROL_STRUCTURE":
+        return None
+
+    control_type = by_raw[src].get("control_type")
+    body_blocks = [
+        child for child in children.get(control_id, [])
+        if ast_nodes.get(child, {}).get("label") == "BLOCK"
+    ]
+    if not body_blocks:
+        return None
+
+    true_body = body_blocks[0]
+    true_hits = [
+        target for target in ordered if ast_contains(true_body, target, parent)
+    ]
+    if len(true_hits) == 1:
+        return true_hits[0]
+
+    if control_type != "IF" or len(ordered) != 2:
+        return None
+
+    if len(body_blocks) > 1:
+        false_hits = [
+            target for target in ordered
+            if ast_contains(body_blocks[1], target, parent)
+        ]
+        if len(false_hits) == 1:
+            return next(target for target in ordered if target != false_hits[0])
+
+    enclosing_block = parent.get(control_id)
+    if ast_nodes.get(enclosing_block, {}).get("label") != "BLOCK":
+        return None
+    control_order = ast_spans.get(control_id, {}).get("order")
+    if not isinstance(control_order, int):
+        return None
+    following = sorted(
+        (child for child in children.get(enclosing_block, [])
+         if isinstance(ast_spans.get(child, {}).get("order"), int)
+         and ast_spans[child]["order"] > control_order),
+        key=lambda child: ast_spans[child]["order"],
+    )
+    for sibling in following:
+        hits = [
+            target for target in ordered if ast_contains(sibling, target, parent)
+        ]
+        if len(hits) == 1:
+            return next(target for target in ordered if target != hits[0])
+    return None
+
+def label_cfg(cfg_edges, nodes, case_labels, parent, children, ast_nodes, ast_spans):
     by_raw = {node["raw_id"]: node for node in nodes}
     outgoing: dict[str, list[str]] = defaultdict(list)
     for src, dst in cfg_edges:
@@ -1098,25 +1150,13 @@ def label_cfg(cfg_edges, nodes, case_labels, parent, children, ast_nodes):
                 by_raw[raw_id]["line_start"] or 10**9,
                 by_raw[raw_id]["code"], raw_id,
             ))
-            control_code = enclosing_control(src, parent, ast_nodes)
-            true_target = None
-            # Line order can invert loop exits in nested constructs. AST body
-            # membership identifies the edge taken when the predicate is true.
-            if src_node.get("control_type") in {"FOR", "WHILE", "DO"}:
-                control_id = parent.get(src)
-                body_blocks = [
-                    child for child in children.get(control_id, [])
-                    if ast_nodes.get(child, {}).get("label") == "BLOCK"
-                ]
-                if body_blocks:
-                    body_nodes = collect_descendants(body_blocks[-1], children)
-                    body_targets = [target for target in ordered if target in body_nodes]
-                    if len(body_targets) == 1:
-                        true_target = body_targets[0]
+            true_target = structural_true_target(
+                src, ordered, by_raw, parent, children, ast_nodes, ast_spans,
+            )
             if true_target is None:
-                true_target = ordered[-1] if any(
-                    keyword in control_code for keyword in ("goto", "break")
-                ) else ordered[0]
+                raise ValueError(
+                    f"Unable to identify structural true target for {src_node}"
+                )
             # Labels describe the evaluated predicate as written; unary `!`
             # is part of that predicate and must not trigger another inversion.
             label = "true" if dst == true_target else "false"
@@ -1150,7 +1190,7 @@ def build_graph(sample_dir: Path, fixtures_root: Path):
         ast_nodes, ast_spans,
     )
     cfg = label_cfg(
-        projected_cfg, nodes, case_labels, parent, children, ast_nodes,
+        projected_cfg, nodes, case_labels, parent, children, ast_nodes, ast_spans,
     )
     dependencies = project_dependencies(
         pdg_edges, owners, parent, ast_nodes
