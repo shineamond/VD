@@ -1,8 +1,6 @@
 {
   "checks": {
-    "make_all": "pending",
-    "statement_determinism": "pending",
-    "statement_golden": "pending"
+    "make_qualification": "pending"
   },
   "container": {
     "ecr_image_digest": null,
@@ -17,8 +15,12 @@
       "path": "tests/joern/golden/joern_base_golden/manifest.json",
       "sha256": null
     },
-    "statement_extractor": {
-      "path": "tests/statement_extractor/golden/statement_extractor_golden/manifest.json",
+    "statement_extractor_base": {
+      "path": "tests/statement_extractor/golden/statement_extractor_base_golden/manifest.json",
+      "sha256": null
+    },
+    "statement_extractor_regression": {
+      "path": "tests/statement_extractor/golden/statement_extractor_regression_golden/manifest.json",
       "sha256": null
     }
   },

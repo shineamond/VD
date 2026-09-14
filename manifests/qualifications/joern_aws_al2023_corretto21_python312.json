@@ -1,14 +1,12 @@
 {
   "checks": {
-    "make_all": "pass",
-    "statement_determinism": "pass",
-    "statement_golden": "pass"
+    "make_qualification": "pass"
   },
   "container": {
-    "ecr_image_digest": "sha256:cbf0858d4b7fe069035de4ceb8112813f473d1351fed5a74a9303b0c509ae755",
-    "image_tag": "vd-joern:8f012da42a6c",
-    "local_image_id": "sha256:ad2b35131843cc1d334424191c9b8debdc751dbd1f902d25e8dce1ee2c42f542",
-    "source_git_commit_label": "8f012da42a6c09562a381483483b12a3c221f5ea",
+    "ecr_image_digest": "sha256:445b9f8b60d26d898a17bd7c53c55657353b0a63a2156b5f0a27aef6d4ebb2ae",
+    "image_tag": "vd-joern:d03530e1f175",
+    "local_image_id": "sha256:653f93ffba38a3ba89cb2c3892e726bc147045dc6a16f3f381fd6b4726937817",
+    "source_git_commit_label": "d03530e1f17581d3ec577a17b5c68a5ae0426841",
     "target_platform": "linux/amd64"
   },
   "decision": "qualified",
@@ -17,9 +15,13 @@
       "path": "tests/joern/golden/joern_base_golden/manifest.json",
       "sha256": "b244b328af9487c0912da8dfd4105b022a53f8cd4b168fba045b84885f8f84c3"
     },
-    "statement_extractor": {
-      "path": "tests/statement_extractor/golden/statement_extractor_golden/manifest.json",
-      "sha256": "8a7c3d9dc66010294b6f2e0b24297e0b74dfc06a54f62ad14fe7ca827c0d72a0"
+    "statement_extractor_base": {
+      "path": "tests/statement_extractor/golden/statement_extractor_base_golden/manifest.json",
+      "sha256": "4875e453c44e77b662af595d4375fd16ca5f61c703023f114d15b8531ec2b465"
+    },
+    "statement_extractor_regression": {
+      "path": "tests/statement_extractor/golden/statement_extractor_regression_golden/manifest.json",
+      "sha256": "07a070468f58f5838ec8d81a9049793f21e22c8f4e2e4d9578502df5a5db1b5d"
     }
   },
   "manifest_type": "qualification",
@@ -32,8 +34,8 @@
   },
   "schema_version": 1,
   "source": {
-    "git_commit": "8f012da42a6c09562a381483483b12a3c221f5ea",
-    "git_tree": "9fc41ae83375ef2e2f966316cd5eff9f81569aae"
+    "git_commit": "d03530e1f17581d3ec577a17b5c68a5ae0426841",
+    "git_tree": "fecf60678fc3034c2033cdc8e8cae2992b1ef748"
   },
   "toolchain_manifest": {
     "path": "manifests/toolchains/aws_al2023_corretto21_python312_joern40579.json",
