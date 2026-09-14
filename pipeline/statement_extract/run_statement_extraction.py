@@ -20,7 +20,7 @@ except ModuleNotFoundError:
     from pipeline.artifact_io import iter_jsonl, pretty_json_bytes, sha256_file, write_jsonl
     from pipeline.statement_extract.generate_statement_graph import build_graph
 
-RUNNER = {"name": "statement_extraction_runner", "version": 1}
+RUNNER = {"name": "statement_extraction_runner", "version": 2}
 SCHEMA_VERSION = 1
 PRODUCER_DIRS = {
     "baseline": "parse_method_full_baseline",
@@ -130,6 +130,70 @@ def extraction_groups(rows: Iterable[dict[str, Any]]) -> dict[tuple[str, str], l
     return {key: sorted(value, key=lambda row: row["sample_id"]) for key, value in sorted(groups.items())}
 
 
+def run_identity(
+    *, eligible_samples: Path, producer_roots: dict[str, Path],
+    representative_per_producer: int | None,
+) -> dict[str, Any]:
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "artifact": RUNNER,
+        "inputs": {
+            "eligible_samples_sha256": sha256_file(eligible_samples),
+            "producer_cpg_index_sha256": {
+                producer: sha256_file(root / "cpg_index.jsonl")
+                for producer, root in sorted(producer_roots.items())
+            },
+        },
+        "selection": {"representative_per_producer": representative_per_producer},
+    }
+
+
+def initialize_work_dir(work_dir: Path, identity: dict[str, Any]) -> Path:
+    work_dir.mkdir(parents=True, exist_ok=True)
+    identity_path = work_dir / "_RUN.json"
+    identity_bytes = pretty_json_bytes(identity)
+    if identity_path.exists():
+        if identity_path.read_bytes() != identity_bytes:
+            raise ValueError(
+                f"{work_dir}: resumable work belongs to different inputs; "
+                "remove it before starting a new extraction"
+            )
+    else:
+        identity_path.write_bytes(identity_bytes)
+    groups_dir = work_dir / "groups"
+    groups_dir.mkdir(exist_ok=True)
+    return groups_dir
+
+
+def load_completed_group(
+    group_dir: Path, *, producer: str, chunk_id: str,
+    expected_sample_ids: list[str],
+) -> list[dict[str, Any]] | None:
+    complete_path = group_dir / "_COMPLETE.json"
+    results_path = group_dir / "results.jsonl"
+    if not complete_path.is_file() or not results_path.is_file():
+        return None
+    complete = json.loads(complete_path.read_text(encoding="utf-8"))
+    if complete.get("producer_artifact") != producer or complete.get("chunk_id") != chunk_id:
+        return None
+    if complete.get("sample_ids") != expected_sample_ids:
+        return None
+    if complete.get("results_sha256") != sha256_file(results_path):
+        return None
+    results = list(iter_jsonl(results_path))
+    if [row.get("sample_id") for row in results] != expected_sample_ids:
+        return None
+    for row in results:
+        rel = row.get("graph_path")
+        expected_sha = row.get("graph_sha256")
+        if not isinstance(rel, str) or not isinstance(expected_sha, str):
+            return None
+        graph_path = group_dir / rel
+        if not graph_path.is_file() or sha256_file(graph_path) != expected_sha:
+            return None
+    return results
+
+
 def build_artifact(
     *, eligible_samples: Path, producer_roots: dict[str, Path], materialized_dir: Path,
     joern_home: Path, probe_script: Path, output_dir: Path, scratch_root: Path,
@@ -146,33 +210,56 @@ def build_artifact(
     if not probe_script.is_file():
         raise FileNotFoundError(probe_script)
 
-    staging = output_dir.with_name(output_dir.name + ".tmp")
-    if staging.exists():
-        shutil.rmtree(staging)
-    staging.mkdir(parents=True)
-    graphs_dir = staging / "graphs"
-    graphs_dir.mkdir()
+    identity = run_identity(
+        eligible_samples=eligible_samples,
+        producer_roots=producer_roots,
+        representative_per_producer=representative_per_producer,
+    )
+    work_dir = output_dir.with_name(output_dir.name + ".work")
+    groups_dir = initialize_work_dir(work_dir, identity)
     scratch_root.mkdir(parents=True, exist_ok=True)
     results: list[dict[str, Any]] = []
     validated_cpgs: set[tuple[str, str]] = set()
 
-    with tempfile.TemporaryDirectory(prefix="statement_extract_", dir=scratch_root) as tmp_name:
-        run_root = Path(tmp_name)
-        for group_index, ((producer, chunk_id), group_rows) in enumerate(groups.items()):
-            cpg_path, index_row = resolve_cpg(group_rows[0], producer_roots, indexes)
-            key = (producer, chunk_id)
-            if key not in validated_cpgs:
-                validate_file(
-                    cpg_path,
-                    expected_sha256=index_row["cpg_sha256"],
-                    expected_size=index_row.get("cpg_size_bytes"),
-                )
-                validated_cpgs.add(key)
-            languages = {row["parser"]["language"] for row in group_rows}
-            if len(languages) != 1 or next(iter(languages)) != index_row.get("language"):
-                raise ValueError(f"{producer}:{chunk_id}: language mismatch")
-            language = next(iter(languages))
-            group_root = run_root / f"group_{group_index:05d}"
+    for group_index, ((producer, chunk_id), group_rows) in enumerate(groups.items()):
+        expected_ids = [row["sample_id"] for row in group_rows]
+        group_dir = groups_dir / f"group_{group_index:05d}"
+        completed = load_completed_group(
+            group_dir, producer=producer, chunk_id=chunk_id,
+            expected_sample_ids=expected_ids,
+        )
+        if completed is not None:
+            print(f"[resume] {producer}:{chunk_id}: {len(completed)} samples")
+            results.extend(completed)
+            continue
+
+        group_tmp = group_dir.with_name(group_dir.name + ".tmp")
+        if group_tmp.exists():
+            shutil.rmtree(group_tmp)
+        if group_dir.exists():
+            shutil.rmtree(group_dir)
+        group_tmp.mkdir(parents=True)
+        group_graphs = group_tmp / "graphs"
+        group_graphs.mkdir()
+
+        cpg_path, index_row = resolve_cpg(group_rows[0], producer_roots, indexes)
+        key = (producer, chunk_id)
+        if key not in validated_cpgs:
+            validate_file(
+                cpg_path,
+                expected_sha256=index_row["cpg_sha256"],
+                expected_size=index_row.get("cpg_size_bytes"),
+            )
+            validated_cpgs.add(key)
+        languages = {row["parser"]["language"] for row in group_rows}
+        if len(languages) != 1 or next(iter(languages)) != index_row.get("language"):
+            raise ValueError(f"{producer}:{chunk_id}: language mismatch")
+        language = next(iter(languages))
+
+        with tempfile.TemporaryDirectory(
+            prefix=f"statement_group_{group_index:05d}_", dir=scratch_root
+        ) as tmp_name:
+            group_root = Path(tmp_name)
             raw_dir = group_root / "raw"
             source_root = group_root / "sources"
             language_root = source_root / language
@@ -212,6 +299,7 @@ def build_artifact(
                 cpg_path=cpg_path, cases_tsv=cases_path, raw_dir=raw_dir,
                 isolate_dir=group_root / "isolate", language=language,
             )
+            group_results: list[dict[str, Any]] = []
             for row in group_rows:
                 sample_id = row["sample_id"]
                 graph = build_graph(raw_dir / sample_id, source_root)
@@ -222,9 +310,9 @@ def build_artifact(
                 if actual_method["line_start"] != expected_method["line_start"]:
                     raise ValueError(f"{sample_id}: method line_start mismatch")
                 graph_bytes = pretty_json_bytes(graph)
-                graph_path = graphs_dir / f"{sample_id}.json"
+                graph_path = group_graphs / f"{sample_id}.json"
                 graph_path.write_bytes(graph_bytes)
-                results.append({
+                group_results.append({
                     "schema_version": SCHEMA_VERSION,
                     "sample_id": sample_id,
                     "producer_artifact": producer,
@@ -234,23 +322,41 @@ def build_artifact(
                     "counts": graph["counts"],
                 })
 
+        group_results.sort(key=lambda row: row["sample_id"])
+        _, group_results_sha = write_jsonl(group_tmp / "results.jsonl", group_results)
+        group_complete = {
+            "schema_version": SCHEMA_VERSION,
+            "producer_artifact": producer,
+            "chunk_id": chunk_id,
+            "sample_ids": expected_ids,
+            "results_sha256": group_results_sha,
+        }
+        (group_tmp / "_COMPLETE.json").write_bytes(pretty_json_bytes(group_complete))
+        os.replace(group_tmp, group_dir)
+        results.extend(group_results)
+
+    staging = output_dir.with_name(output_dir.name + ".tmp")
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True)
+    graphs_dir = staging / "graphs"
+    graphs_dir.mkdir()
     results.sort(key=lambda row: row["sample_id"])
+    group_indexes = {key: index for index, key in enumerate(groups)}
+    for row in results:
+        key = (row["producer_artifact"], row["chunk_id"])
+        group_index = group_indexes[key]
+        source_graph = groups_dir / f"group_{group_index:05d}" / row["graph_path"]
+        shutil.copy2(source_graph, graphs_dir / f"{row['sample_id']}.json")
+
     result_count, results_sha = write_jsonl(staging / "results.jsonl", results)
     producer_counts = Counter(row["producer_artifact"] for row in results)
     summary = {
         "schema_version": SCHEMA_VERSION,
         "artifact": RUNNER,
         "dataset": "primevul",
-        "inputs": {
-            "eligible_samples_sha256": sha256_file(eligible_samples),
-            "producer_cpg_index_sha256": {
-                producer: sha256_file(root / "cpg_index.jsonl")
-                for producer, root in sorted(producer_roots.items())
-            },
-        },
-        "selection": {
-            "representative_per_producer": representative_per_producer,
-        },
+        "inputs": identity["inputs"],
+        "selection": identity["selection"],
         "counts": {
             "samples": result_count,
             "cpg_groups": len(groups),
@@ -270,6 +376,7 @@ def build_artifact(
     }
     (staging / "_COMPLETE.json").write_bytes(pretty_json_bytes(complete))
     os.replace(staging, output_dir)
+    shutil.rmtree(work_dir)
 
 
 def parse_args() -> argparse.Namespace:
