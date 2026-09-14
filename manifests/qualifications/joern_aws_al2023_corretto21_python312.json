@@ -3,10 +3,10 @@
     "make_qualification": "pass"
   },
   "container": {
-    "ecr_image_digest": "sha256:445b9f8b60d26d898a17bd7c53c55657353b0a63a2156b5f0a27aef6d4ebb2ae",
-    "image_tag": "vd-joern:d03530e1f175",
-    "local_image_id": "sha256:653f93ffba38a3ba89cb2c3892e726bc147045dc6a16f3f381fd6b4726937817",
-    "source_git_commit_label": "d03530e1f17581d3ec577a17b5c68a5ae0426841",
+    "ecr_image_digest": "sha256:27b0639ef437e997c0fe4cce08cb65e4fbabb490f3f2de2941bc8fc0c6f6256d",
+    "image_tag": "vd-joern:c1bd07624ce5",
+    "local_image_id": "sha256:19841458ffb57303f1b734e265b39dc618d91b9ffdaab6a8c2c0a267d9991eb1",
+    "source_git_commit_label": "c1bd07624ce5fae07678f9437089da3235e983c6",
     "target_platform": "linux/amd64"
   },
   "decision": "qualified",
@@ -21,7 +21,7 @@
     },
     "statement_extractor_regression": {
       "path": "tests/statement_extractor/golden/statement_extractor_regression_golden/manifest.json",
-      "sha256": "07a070468f58f5838ec8d81a9049793f21e22c8f4e2e4d9578502df5a5db1b5d"
+      "sha256": "17d485a67f22a8da6357439607adafa3e812e8c61bdf25042d65992288220fe9"
     }
   },
   "manifest_type": "qualification",
@@ -34,8 +34,8 @@
   },
   "schema_version": 1,
   "source": {
-    "git_commit": "d03530e1f17581d3ec577a17b5c68a5ae0426841",
-    "git_tree": "fecf60678fc3034c2033cdc8e8cae2992b1ef748"
+    "git_commit": "c1bd07624ce5fae07678f9437089da3235e983c6",
+    "git_tree": "9d38320a7ff57985715fd5d50ccbe57e6820cecd"
   },
   "toolchain_manifest": {
     "path": "manifests/toolchains/aws_al2023_corretto21_python312_joern40579.json",
