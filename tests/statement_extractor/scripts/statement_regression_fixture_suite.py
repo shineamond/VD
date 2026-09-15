@@ -13,6 +13,7 @@ def assert_regression_graphs(root: Path) -> None:
     paths = sorted(root.glob("*.json"))
     assert [path.stem for path in paths] == [
         "primevul_0", "primevul_101916", "primevul_101918", "primevul_101919",
+        "primevul_10289",
     ], paths
     graphs = {path.stem: json.loads(path.read_text(encoding="utf-8")) for path in paths}
 
@@ -151,6 +152,44 @@ def assert_regression_graphs(root: Path) -> None:
         "true": "CUR == 0",
         "false": "NEXT;",
     }, break_targets
+
+    multi_update = graphs["primevul_10289"]
+    multi_nodes = {node["id"]: node for node in multi_update["nodes"]}
+    for_predicate = next(
+        node for node in multi_update["nodes"]
+        if node["kind"] == "predicate" and node["code"] == "k < count"
+    )
+    for_cfg = [
+        edge for edge in multi_update["edges"]
+        if edge["type"] == "CFG" and edge["src"] == for_predicate["id"]
+    ]
+    assert {
+        (edge["label"], multi_nodes[edge["dst"]]["code"])
+        for edge in for_cfg
+    } == {
+        ("true", "samples[j] = k;"),
+        ("false", "samples[0] = count;"),
+    }, for_cfg
+    updates = {
+        node["code"]: node for node in multi_update["nodes"]
+        if node["kind"] == "for_update"
+    }
+    assert set(updates) == {"k++", "j++"}, updates
+    body_stmt = next(
+        node for node in multi_update["nodes"]
+        if node["kind"] == "statement" and node["code"] == "samples[j] = k;"
+    )
+    expected_chain = {
+        (body_stmt["id"], updates["k++"]["id"]),
+        (updates["k++"]["id"], updates["j++"]["id"]),
+        (updates["j++"]["id"], for_predicate["id"]),
+    }
+    actual_cfg = {
+        (edge["src"], edge["dst"])
+        for edge in multi_update["edges"] if edge["type"] == "CFG"
+    }
+    assert expected_chain <= actual_cfg, (expected_chain, actual_cfg)
+
     assert not any(
         node["kind"] == "predicate"
         and str(node.get("control_type") or "").startswith("PUSH(")

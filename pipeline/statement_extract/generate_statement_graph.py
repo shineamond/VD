@@ -247,6 +247,39 @@ def condition_children(control_id, children, ast_nodes, cfg_ids):
     ]
 
 
+def for_clause_roots(control_id, children, ast_nodes, ast_spans, cfg_ids):
+    """Return FOR init/condition/update CFG roots without entering the body."""
+    ordered = ordered_ast_children(control_id, children, ast_spans)
+    if not ordered:
+        return []
+    body_root = ordered[-1]
+    result = []
+    for child in ordered:
+        if child == body_root:
+            continue
+        label = ast_nodes.get(child, {}).get("label")
+        if child in cfg_ids and label not in {"BLOCK", "JUMP_TARGET"}:
+            result.append(child)
+            continue
+        if label != "BLOCK" or is_source_compound_block(child, {}, ast_nodes):
+            continue
+        update_roots = [
+            raw_id for raw_id in collect_descendants(child, children)
+            if raw_id != child
+            and raw_id in cfg_ids
+            and ast_nodes.get(raw_id, {}).get("label") not in {"BLOCK", "JUMP_TARGET"}
+        ]
+        result.extend(sorted(
+            update_roots,
+            key=lambda raw_id: (
+                ast_spans.get(raw_id, {}).get("order")
+                if isinstance(ast_spans.get(raw_id, {}).get("order"), int) else 10**9,
+                raw_id,
+            ),
+        ))
+    return result
+
+
 def collect_descendants(root: str, children):
     result = {root}
     stack = list(children.get(root, []))
@@ -337,6 +370,10 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
         if enclosing_source_call(node_id, parent, ast_nodes, ast_spans) is not None:
             continue
         candidates = condition_children(node_id, children, ast_nodes, cfg_ids)
+        if control_type == "FOR":
+            candidates = for_clause_roots(
+                node_id, children, ast_nodes, ast_spans, cfg_ids
+            )
         if not candidates:
             continue
         for_clauses = None
@@ -1228,6 +1265,15 @@ def structural_true_target(
         return None
 
     control_type = by_raw[src].get("control_type")
+    ordered_children = ordered_ast_children(control_id, children, ast_spans)
+    if control_type == "FOR" and ordered_children:
+        body_root = ordered_children[-1]
+        body_hits = [
+            target for target in ordered if ast_contains(body_root, target, parent)
+        ]
+        if len(body_hits) == 1:
+            return body_hits[0]
+
     body_blocks = [
         child for child in children.get(control_id, [])
         if ast_nodes.get(child, {}).get("label") == "BLOCK"

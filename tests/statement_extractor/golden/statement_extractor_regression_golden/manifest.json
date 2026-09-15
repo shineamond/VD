@@ -1,5 +1,5 @@
 {
-  "case_count": 4,
+  "case_count": 5,
   "cases": [
     {
       "fixture_sha256": "67cbf232cd3285e2fdaec24ea7665a70d4b5c4131bb87e2367553e4f76867258",
@@ -36,6 +36,15 @@
       "purpose": "unbraced break true branch must exit the nearest enclosing loop",
       "sample_id": "primevul_101919",
       "source_file": "primevul_101919.c"
+    },
+    {
+      "fixture_sha256": "b5579564df6d54d14122e365adf0e3356fab7ca646c383764262183487bfadaa",
+      "graph_sha256": "0e320be54d41853a2d569d087e3b759ef2175f6c1ea6345630df34e4f7172768",
+      "language": "c",
+      "method_name": "probe_for_multi_update",
+      "purpose": "for loop with comma-separated updates must label body as true branch",
+      "sample_id": "primevul_10289",
+      "source_file": "primevul_10289.c"
     }
   ],
   "graph_schema_version": 4,

@@ -4,7 +4,7 @@ import unittest
 
 from pipeline.statement_extract.generate_statement_graph import (
     authoritative_ast_code, break_true_target, enclosing_source_call, goto_true_target, label_cfg, project_cfg,
-    source_local, source_statement, source_statement_position,
+    source_local, source_statement, source_statement_position, structural_true_target,
 )
 
 
@@ -33,6 +33,44 @@ class StatementGeneratorRegressionTests(unittest.TestCase):
     def test_unknown_local_is_not_source_declaration(self) -> None:
         self.assertFalse(source_local({"label": "LOCAL", "code": "<unknown> MASK"}))
         self.assertTrue(source_local({"label": "LOCAL", "code": "long value"}))
+
+    def test_for_true_target_uses_body_after_multi_update_block(self) -> None:
+        by_raw = {
+            "pred": {"control_type": "FOR"},
+            "body_stmt": {},
+            "exit_stmt": {},
+        }
+        ast_nodes = {
+            "for": {"label": "CONTROL_STRUCTURE"},
+            "init": {"label": "CALL"},
+            "pred": {"label": "CALL"},
+            "updates": {"label": "BLOCK"},
+            "kinc": {"label": "CALL"},
+            "jinc": {"label": "CALL"},
+            "body": {"label": "BLOCK"},
+            "body_stmt": {"label": "CALL"},
+            "exit_stmt": {"label": "CALL"},
+        }
+        parent = {
+            "init": "for", "pred": "for", "updates": "for", "body": "for",
+            "kinc": "updates", "jinc": "updates", "body_stmt": "body",
+        }
+        children = {
+            "for": ["init", "pred", "updates", "body"],
+            "updates": ["kinc", "jinc"],
+            "body": ["body_stmt"],
+        }
+        spans = {
+            "init": {"order": 1}, "pred": {"order": 2},
+            "updates": {"order": 3}, "body": {"order": 4},
+        }
+        self.assertEqual(
+            structural_true_target(
+                "pred", ["exit_stmt", "body_stmt"], by_raw, parent, children,
+                ast_nodes, spans,
+            ),
+            "body_stmt",
+        )
 
     def test_unbraced_control_body_is_source_statement_position(self) -> None:
         ast_nodes = {
