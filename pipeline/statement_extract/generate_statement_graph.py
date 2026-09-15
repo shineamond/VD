@@ -1273,6 +1273,16 @@ def structural_true_target(
         ]
         if len(body_hits) == 1:
             return body_hits[0]
+        if (
+            ast_nodes.get(body_root, {}).get("label") == "BLOCK"
+            and str(ast_nodes.get(body_root, {}).get("code") or "").strip() == "<empty>"
+        ):
+            update_hits = [
+                target for target in ordered
+                if by_raw.get(target, {}).get("kind") == "for_update"
+            ]
+            if len(update_hits) == 1:
+                return update_hits[0]
 
     body_blocks = [
         child for child in children.get(control_id, [])

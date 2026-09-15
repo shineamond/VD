@@ -34,6 +34,32 @@ class StatementGeneratorRegressionTests(unittest.TestCase):
         self.assertFalse(source_local({"label": "LOCAL", "code": "<unknown> MASK"}))
         self.assertTrue(source_local({"label": "LOCAL", "code": "long value"}))
 
+    def test_empty_for_body_uses_update_as_true_target(self) -> None:
+        by_raw = {
+            "pred": {"control_type": "FOR"},
+            "update": {"kind": "for_update"},
+            "after": {"kind": "statement"},
+        }
+        ast_nodes = {
+            "for": {"label": "CONTROL_STRUCTURE"},
+            "pred": {"label": "CALL"},
+            "update": {"label": "CALL"},
+            "body": {"label": "BLOCK", "code": "<empty>"},
+            "after": {"label": "CALL"},
+        }
+        parent = {"pred": "for", "update": "for", "body": "for"}
+        children = {"for": ["pred", "update", "body"]}
+        spans = {
+            "pred": {"order": 1}, "update": {"order": 2}, "body": {"order": 3},
+        }
+        self.assertEqual(
+            structural_true_target(
+                "pred", ["update", "after"], by_raw, parent, children,
+                ast_nodes, spans,
+            ),
+            "update",
+        )
+
     def test_for_true_target_uses_body_after_multi_update_block(self) -> None:
         by_raw = {
             "pred": {"control_type": "FOR"},

@@ -1,0 +1,177 @@
+{
+  "abstraction": "statement_ir",
+  "counts": {
+    "cdg_edges": 1,
+    "cfg_edges": 4,
+    "ddg_edges": 5,
+    "nodes": 7
+  },
+  "edges": [
+    {
+      "dst": 5,
+      "label": null,
+      "src": 4,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 3,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 5,
+      "label": "true",
+      "src": 4,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 6,
+      "label": "false",
+      "src": 4,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 5,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "start"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 6,
+      "label": null,
+      "src": 2,
+      "symbols": [
+        "out"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 3,
+      "symbols": [
+        "buf"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 3,
+      "symbols": [
+        "buf"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 5,
+      "symbols": [
+        "buf"
+      ],
+      "type": "DDG"
+    }
+  ],
+  "method": {
+    "line_end": 6,
+    "line_start": 1,
+    "name": "probe_for_empty_body"
+  },
+  "nodes": [
+    {
+      "code": "char *buf",
+      "control_type": null,
+      "declared_name": "buf",
+      "declared_type": "char*",
+      "id": 0,
+      "kind": "parameter",
+      "line_end": 1,
+      "line_start": 1,
+      "scope_depth": 0
+    },
+    {
+      "code": "char *start",
+      "control_type": null,
+      "declared_name": "start",
+      "declared_type": "char*",
+      "id": 1,
+      "kind": "parameter",
+      "line_end": 1,
+      "line_start": 1,
+      "scope_depth": 0
+    },
+    {
+      "code": "int *out",
+      "control_type": null,
+      "declared_name": "out",
+      "declared_type": "int*",
+      "id": 2,
+      "kind": "parameter",
+      "line_end": 1,
+      "line_start": 1,
+      "scope_depth": 0
+    },
+    {
+      "code": "buf = start;",
+      "control_type": "FOR",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 3,
+      "kind": "for_init",
+      "line_end": 3,
+      "line_start": 3,
+      "scope_depth": 0
+    },
+    {
+      "code": "*buf",
+      "control_type": "FOR",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 4,
+      "kind": "predicate",
+      "line_end": 3,
+      "line_start": 3,
+      "scope_depth": 0
+    },
+    {
+      "code": "buf++",
+      "control_type": "FOR",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 5,
+      "kind": "for_update",
+      "line_end": 3,
+      "line_start": 3,
+      "scope_depth": 0
+    },
+    {
+      "code": "*out = 1;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 6,
+      "kind": "statement",
+      "line_end": 5,
+      "line_start": 5,
+      "scope_depth": 0
+    }
+  ],
+  "sample_id": "primevul_105169",
+  "schema_version": 4
+}

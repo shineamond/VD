@@ -13,7 +13,7 @@ def assert_regression_graphs(root: Path) -> None:
     paths = sorted(root.glob("*.json"))
     assert [path.stem for path in paths] == [
         "primevul_0", "primevul_101916", "primevul_101918", "primevul_101919",
-        "primevul_10289",
+        "primevul_10289", "primevul_105169",
     ], paths
     graphs = {path.stem: json.loads(path.read_text(encoding="utf-8")) for path in paths}
 
@@ -189,6 +189,35 @@ def assert_regression_graphs(root: Path) -> None:
         for edge in multi_update["edges"] if edge["type"] == "CFG"
     }
     assert expected_chain <= actual_cfg, (expected_chain, actual_cfg)
+
+    empty_for = graphs["primevul_105169"]
+    empty_nodes = {node["id"]: node for node in empty_for["nodes"]}
+    empty_predicate = next(
+        node for node in empty_for["nodes"]
+        if node["kind"] == "predicate" and node["code"] == "*buf"
+    )
+    empty_cfg = [
+        edge for edge in empty_for["edges"]
+        if edge["type"] == "CFG" and edge["src"] == empty_predicate["id"]
+    ]
+    assert {
+        (edge["label"], empty_nodes[edge["dst"]]["code"])
+        for edge in empty_cfg
+    } == {
+        ("true", "buf++"),
+        ("false", "*out = 1;"),
+    }, empty_cfg
+    empty_update = next(
+        node for node in empty_for["nodes"]
+        if node["kind"] == "for_update" and node["code"] == "buf++"
+    )
+    assert any(
+        edge["type"] == "CFG"
+        and edge["src"] == empty_update["id"]
+        and edge["dst"] == empty_predicate["id"]
+        and edge["label"] is None
+        for edge in empty_for["edges"]
+    ), empty_for["edges"]
 
     assert not any(
         node["kind"] == "predicate"

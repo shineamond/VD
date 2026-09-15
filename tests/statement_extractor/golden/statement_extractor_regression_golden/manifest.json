@@ -1,5 +1,5 @@
 {
-  "case_count": 5,
+  "case_count": 6,
   "cases": [
     {
       "fixture_sha256": "67cbf232cd3285e2fdaec24ea7665a70d4b5c4131bb87e2367553e4f76867258",
@@ -45,6 +45,15 @@
       "purpose": "for loop with comma-separated updates must label body as true branch",
       "sample_id": "primevul_10289",
       "source_file": "primevul_10289.c"
+    },
+    {
+      "fixture_sha256": "352414c50c52ad9d022b0843c8018f6d6339630c604cf13af729fbdcda180479",
+      "graph_sha256": "7a5381b5bf37ee7aabffc9f0cf6223abb9449342c8814d8249390f1b59ec94dc",
+      "language": "c",
+      "method_name": "probe_for_empty_body",
+      "purpose": "empty-body for loop must use update as structural true branch",
+      "sample_id": "primevul_105169",
+      "source_file": "primevul_105169.c"
     }
   ],
   "graph_schema_version": 4,

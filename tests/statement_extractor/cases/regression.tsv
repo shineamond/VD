@@ -4,3 +4,4 @@ primevul_101916	c	primevul_101916.c	probe_cfg_projection	predicate expression de
 primevul_101918	c	primevul_101918.c	probe_goto_true_branch	abrupt goto true branch must preserve branch labels through macro CFG fanout
 primevul_101919	c	primevul_101919.c	probe_break_true_branch	unbraced break true branch must exit the nearest enclosing loop
 primevul_10289	c	primevul_10289.c	probe_for_multi_update	for loop with comma-separated updates must label body as true branch
+primevul_105169	c	primevul_105169.c	probe_for_empty_body	empty-body for loop must use update as structural true branch
