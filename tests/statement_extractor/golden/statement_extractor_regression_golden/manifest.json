@@ -1,5 +1,5 @@
 {
-  "case_count": 2,
+  "case_count": 3,
   "cases": [
     {
       "fixture_sha256": "67cbf232cd3285e2fdaec24ea7665a70d4b5c4131bb87e2367553e4f76867258",
@@ -12,12 +12,21 @@
     },
     {
       "fixture_sha256": "6ecf094d9aed9ea9ed74b8cf62788301ca868390f0e06b158f77dad67934fdbf",
-      "graph_sha256": "2b333f662d39a3cc2b7f230742097df65f60138347f2578e1220cc4470e96ac5",
+      "graph_sha256": "df8c4dd89b2aeecd40f8285b60ebb730462c1f586866cd71ec2ccff85b5cd411",
       "language": "c",
       "method_name": "probe_cfg_projection",
       "purpose": "predicate expression descendants must not overproject CFG fanout",
       "sample_id": "primevul_101916",
       "source_file": "primevul_101916.c"
+    },
+    {
+      "fixture_sha256": "f1f71d5bf774d372cd6eeb4f91642d28dc8cbaad2d2d14603666d4a43e8d1837",
+      "graph_sha256": "e3c46efe641d04275fd04148036e7a1db715ad49f69859804b1d69deab945807",
+      "language": "c",
+      "method_name": "probe_goto_true_branch",
+      "purpose": "abrupt goto true branch must preserve branch labels through macro CFG fanout",
+      "sample_id": "primevul_101918",
+      "source_file": "primevul_101918.c"
     }
   ],
   "graph_schema_version": 4,

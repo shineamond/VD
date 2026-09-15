@@ -12,7 +12,7 @@ FIXTURES = ROOT / "tests/statement_extractor/fixtures/regression"
 def assert_regression_graphs(root: Path) -> None:
     paths = sorted(root.glob("*.json"))
     assert [path.stem for path in paths] == [
-        "primevul_0", "primevul_101916",
+        "primevul_0", "primevul_101916", "primevul_101918",
     ], paths
     graphs = {path.stem: json.loads(path.read_text(encoding="utf-8")) for path in paths}
     graph = graphs["primevul_0"]
@@ -61,6 +61,64 @@ def assert_regression_graphs(root: Path) -> None:
     assert labeled_targets["true"] == "axis != 0", labeled_targets
     assert 'xmlStrEqual(name, (const xmlChar *)"key")' in labeled_targets["false"], labeled_targets
     assert set(labeled_targets) == {"true", "false"}, labeled_targets
+
+    abrupt = graphs["primevul_101918"]
+    abrupt_nodes = {node["id"]: node for node in abrupt["nodes"]}
+    abrupt_predicate = next(
+        node for node in abrupt["nodes"]
+        if node["kind"] == "predicate" and node["code"] == "ctxt->error"
+    )
+    abrupt_cfg = [
+        edge for edge in abrupt["edges"]
+        if edge["type"] == "CFG" and edge["src"] == abrupt_predicate["id"]
+    ]
+    labeled_targets = {
+        edge["label"]: abrupt_nodes[edge["dst"]]["code"]
+        for edge in abrupt_cfg
+    }
+    assert len(abrupt_cfg) == 2, abrupt_cfg
+    assert labeled_targets == {
+        "true": "return;",
+        "false": "SKIP_BLANKS;",
+    }, labeled_targets
+    skip_blanks = next(
+        node for node in abrupt["nodes"]
+        if node["kind"] == "statement" and node["code"] == "SKIP_BLANKS;"
+    )
+    skip_cfg = [
+        edge for edge in abrupt["edges"]
+        if edge["type"] == "CFG" and edge["src"] == skip_blanks["id"]
+    ]
+    assert len(skip_cfg) == 1, skip_cfg
+    assert skip_cfg[0]["label"] is None, skip_cfg
+    assert abrupt_nodes[skip_cfg[0]["dst"]]["code"] == "CUR != 0", skip_cfg
+    loop = next(
+        node for node in abrupt["nodes"]
+        if node["kind"] == "predicate" and node["code"] == "CUR != 0"
+    )
+    body = next(
+        node for node in abrupt["nodes"]
+        if node["kind"] == "statement" and node["code"] == "ctxt->cur++;"
+    )
+    loop_cfg = [
+        edge for edge in abrupt["edges"]
+        if edge["type"] == "CFG" and edge["src"] == loop["id"]
+    ]
+    assert {
+        (edge["label"], abrupt_nodes[edge["dst"]]["code"])
+        for edge in loop_cfg
+    } == {("true", "ctxt->cur++;"), ("false", "return;")}, loop_cfg
+    assert any(
+        edge["type"] == "CFG"
+        and edge["src"] == body["id"]
+        and edge["dst"] == loop["id"]
+        and edge["label"] is None
+        for edge in abrupt["edges"]
+    ), abrupt["edges"]
+    assert not any(
+        node["kind"] == "predicate" and node["line_start"] == skip_blanks["line_start"]
+        for node in abrupt["nodes"]
+    ), abrupt["nodes"]
     assert not any(
         node["kind"] == "predicate"
         and str(node.get("control_type") or "").startswith("PUSH(")

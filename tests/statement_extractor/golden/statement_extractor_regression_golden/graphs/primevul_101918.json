@@ -1,0 +1,185 @@
+{
+  "abstraction": "statement_ir",
+  "counts": {
+    "cdg_edges": 3,
+    "cfg_edges": 6,
+    "ddg_edges": 4,
+    "nodes": 6
+  },
+  "edges": [
+    {
+      "dst": 2,
+      "label": null,
+      "src": 1,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 1,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 3,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 2,
+      "label": "false",
+      "src": 1,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 5,
+      "label": "true",
+      "src": 1,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 2,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 4,
+      "label": "true",
+      "src": 3,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 5,
+      "label": "false",
+      "src": 3,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 4,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 1,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "ctxt"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "ctxt"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "ctxt"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "ctxt"
+      ],
+      "type": "DDG"
+    }
+  ],
+  "method": {
+    "line_end": 19,
+    "line_start": 10,
+    "name": "probe_goto_true_branch"
+  },
+  "nodes": [
+    {
+      "code": "ProbeContext *ctxt",
+      "control_type": null,
+      "declared_name": "ctxt",
+      "declared_type": "ProbeContext*",
+      "id": 0,
+      "kind": "parameter",
+      "line_end": 10,
+      "line_start": 10,
+      "scope_depth": 0
+    },
+    {
+      "code": "ctxt->error",
+      "control_type": "IF",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 1,
+      "kind": "predicate",
+      "line_end": 12,
+      "line_start": 12,
+      "scope_depth": 0
+    },
+    {
+      "code": "SKIP_BLANKS;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 2,
+      "kind": "statement",
+      "line_end": 14,
+      "line_start": 14,
+      "scope_depth": 0
+    },
+    {
+      "code": "CUR != 0",
+      "control_type": "WHILE",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 3,
+      "kind": "predicate",
+      "line_end": 15,
+      "line_start": 15,
+      "scope_depth": 0
+    },
+    {
+      "code": "ctxt->cur++;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 4,
+      "kind": "statement",
+      "line_end": 16,
+      "line_start": 16,
+      "scope_depth": 0
+    },
+    {
+      "code": "return;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 5,
+      "kind": "return",
+      "line_end": 18,
+      "line_start": 18,
+      "scope_depth": 0
+    }
+  ],
+  "sample_id": "primevul_101918",
+  "schema_version": 4
+}

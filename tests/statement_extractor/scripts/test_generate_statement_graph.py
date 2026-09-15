@@ -3,7 +3,8 @@ from __future__ import annotations
 import unittest
 
 from pipeline.statement_extract.generate_statement_graph import (
-    authoritative_ast_code, label_cfg, project_cfg, source_local, source_statement,
+    authoritative_ast_code, enclosing_source_call, goto_true_target, label_cfg, project_cfg,
+    source_local, source_statement, source_statement_position,
 )
 
 
@@ -33,6 +34,31 @@ class StatementGeneratorRegressionTests(unittest.TestCase):
         self.assertFalse(source_local({"label": "LOCAL", "code": "<unknown> MASK"}))
         self.assertTrue(source_local({"label": "LOCAL", "code": "long value"}))
 
+    def test_unbraced_control_body_is_source_statement_position(self) -> None:
+        ast_nodes = {
+            "while": {"label": "CONTROL_STRUCTURE", "code": "while (cond)"},
+            "cond": {"label": "CALL", "code": "cond"},
+            "body": {"label": "CALL", "code": "x++"},
+        }
+        spans = {
+            "cond": {"label": "CALL", "line_start": 1},
+            "body": {"label": "CALL", "line_start": 2},
+        }
+        parent = {"cond": "while", "body": "while"}
+        self.assertTrue(source_statement_position("body", parent, ast_nodes, spans))
+
+    def test_macro_expanded_control_uses_outer_source_call(self) -> None:
+        ast_nodes = {
+            "block": {"label": "BLOCK", "line": 1, "code": "{ ... }"},
+            "macro": {"label": "CALL", "line": 4, "code": "SKIP_BLANKS"},
+            "expansion": {"label": "BLOCK", "line": 4, "code": "<empty>"},
+            "while": {"label": "CONTROL_STRUCTURE", "line": 4, "code": "while (...)"},
+        }
+        parent = {"macro": "block", "expansion": "macro", "while": "expansion"}
+        spans = {raw_id: {"line_start": node["line"]} for raw_id, node in ast_nodes.items()}
+        self.assertEqual(
+            enclosing_source_call("while", parent, ast_nodes, spans), "macro"
+        )
 
     def test_project_cfg_only_uses_statement_analysis_roots_as_sources(self) -> None:
         cfg_edges = [
@@ -54,6 +80,32 @@ class StatementGeneratorRegressionTests(unittest.TestCase):
                 cfg_edges, owners, parent, ast_nodes, {"predicate"},
             ),
             {("predicate", "true_entry"), ("predicate", "false_entry")},
+        )
+
+    def test_goto_true_target_uses_jump_target_entry(self) -> None:
+        ast_nodes = {
+            "true": {"label": "BLOCK"},
+            "goto": {"label": "CONTROL_STRUCTURE", "code": "goto error;"},
+            "label": {"label": "JUMP_LABEL", "code": "error"},
+            "method_block": {"label": "BLOCK"},
+            "jump_target": {"label": "JUMP_TARGET", "code": "error"},
+            "return": {"label": "RETURN", "code": "return;"},
+            "continuation": {"label": "CALL", "code": "next();"},
+        }
+        parent = {
+            "goto": "true", "label": "goto",
+            "jump_target": "method_block", "return": "method_block",
+        }
+        children = {
+            "true": ["goto"], "goto": ["label"],
+            "method_block": ["jump_target", "return"],
+        }
+        ast_spans = {"jump_target": {"order": 4}, "return": {"order": 5}}
+        self.assertEqual(
+            goto_true_target(
+                "true", ["continuation", "return"], parent, children, ast_nodes, ast_spans,
+            ),
+            "return",
         )
 
     def test_cfg_fanout_statement_is_not_treated_as_predicate(self) -> None:

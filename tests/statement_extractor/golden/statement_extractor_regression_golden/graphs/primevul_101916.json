@@ -1,28 +1,14 @@
 {
   "abstraction": "statement_ir",
   "counts": {
-    "cdg_edges": 14,
+    "cdg_edges": 13,
     "cfg_edges": 14,
-    "ddg_edges": 10,
+    "ddg_edges": 11,
     "nodes": 18
   },
   "edges": [
     {
       "dst": 6,
-      "label": null,
-      "src": 5,
-      "symbols": [],
-      "type": "CDG"
-    },
-    {
-      "dst": 8,
-      "label": null,
-      "src": 5,
-      "symbols": [],
-      "type": "CDG"
-    },
-    {
-      "dst": 10,
       "label": null,
       "src": 5,
       "symbols": [],
@@ -36,13 +22,6 @@
       "type": "CDG"
     },
     {
-      "dst": 5,
-      "label": null,
-      "src": 6,
-      "symbols": [],
-      "type": "CDG"
-    },
-    {
       "dst": 7,
       "label": null,
       "src": 6,
@@ -50,7 +29,21 @@
       "type": "CDG"
     },
     {
+      "dst": 8,
+      "label": null,
+      "src": 6,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
       "dst": 9,
+      "label": null,
+      "src": 6,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 10,
       "label": null,
       "src": 6,
       "symbols": [],
@@ -127,15 +120,15 @@
       "type": "CFG"
     },
     {
-      "dst": 5,
-      "label": "false",
+      "dst": 7,
+      "label": "true",
       "src": 6,
       "symbols": [],
       "type": "CFG"
     },
     {
-      "dst": 7,
-      "label": "true",
+      "dst": 8,
+      "label": "false",
       "src": 6,
       "symbols": [],
       "type": "CFG"
@@ -148,7 +141,7 @@
       "type": "CFG"
     },
     {
-      "dst": 5,
+      "dst": 10,
       "label": null,
       "src": 9,
       "symbols": [],
@@ -292,6 +285,15 @@
         "axis"
       ],
       "type": "DDG"
+    },
+    {
+      "dst": 13,
+      "label": null,
+      "src": 9,
+      "symbols": [
+        "lit"
+      ],
+      "type": "DDG"
     }
   ],
   "method": {
@@ -389,12 +391,12 @@
       "scope_depth": 1
     },
     {
-      "code": "((*ctxt->cur)) == ' '",
-      "control_type": "WHILE",
+      "code": "SKIP_BLANKS;",
+      "control_type": null,
       "declared_name": null,
       "declared_type": null,
       "id": 8,
-      "kind": "predicate",
+      "kind": "statement",
       "line_end": 23,
       "line_start": 23,
       "scope_depth": 1
@@ -411,12 +413,12 @@
       "scope_depth": 1
     },
     {
-      "code": "((*ctxt->cur)) == ' '",
-      "control_type": "WHILE",
+      "code": "SKIP_BLANKS;",
+      "control_type": null,
       "declared_name": null,
       "declared_type": null,
       "id": 10,
-      "kind": "predicate",
+      "kind": "statement",
       "line_end": 25,
       "line_start": 25,
       "scope_depth": 1

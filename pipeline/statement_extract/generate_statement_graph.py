@@ -183,6 +183,46 @@ def direct_block_child(node_id, parent, ast_nodes):
     return current is not None and ast_nodes.get(current, {}).get("label") == "BLOCK"
 
 
+def source_statement_position(node_id, parent, ast_nodes, ast_spans):
+    current = parent.get(node_id)
+    if current is None:
+        return False
+    parent_label = ast_nodes.get(current, {}).get("label")
+    if parent_label == "BLOCK":
+        return True
+    if parent_label != "CONTROL_STRUCTURE":
+        return False
+    semantic_label = (
+        ast_spans.get(node_id, {}).get("label")
+        or ast_nodes.get(node_id, {}).get("label")
+    )
+    return semantic_label not in {"BLOCK", "CONTROL_STRUCTURE", "JUMP_TARGET", "JUMP_LABEL"}
+
+
+def enclosing_source_call(node_id, parent, ast_nodes, ast_spans):
+    """Return a direct-block CALL that lexically wraps a macro expansion."""
+    line = ast_spans.get(node_id, {}).get("line_start") or ast_nodes.get(node_id, {}).get("line")
+    current = parent.get(node_id)
+    while current is not None:
+        current_line = (
+            ast_spans.get(current, {}).get("line_start")
+            or ast_nodes.get(current, {}).get("line")
+        )
+        if current_line != line:
+            return None
+        semantic_label = (
+            ast_spans.get(current, {}).get("label")
+            or ast_nodes.get(current, {}).get("label")
+        )
+        if (
+            semantic_label == "CALL"
+            and direct_block_child(current, parent, ast_nodes)
+        ):
+            return current
+        current = parent.get(current)
+    return None
+
+
 def source_local(raw):
     return (
         raw.get("label") == "LOCAL"
@@ -291,6 +331,11 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
             continue
         if control_type not in STRUCTURED_CONTROL_TYPES:
             continue
+        # A source-level macro invocation can expand into structured control flow.
+        # Keep the direct-block CALL as the Statement-IR node instead of leaking
+        # the macro implementation (for example SKIP_BLANKS -> while (...)).
+        if enclosing_source_call(node_id, parent, ast_nodes, ast_spans) is not None:
+            continue
         candidates = condition_children(node_id, children, ast_nodes, cfg_ids)
         if not candidates:
             continue
@@ -348,7 +393,9 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
     direct_cfg_by_line: dict[int, list[str]] = defaultdict(list)
     for node_id in cfg_ids:
         line = ast_spans.get(node_id, {}).get("line_start") or ast_nodes.get(node_id, {}).get("line")
-        if isinstance(line, int) and direct_block_child(node_id, parent, ast_nodes):
+        if isinstance(line, int) and source_statement_position(
+            node_id, parent, ast_nodes, ast_spans
+        ):
             direct_cfg_by_line[line].append(node_id)
     for node_id in cfg_ids:
         node = ast_nodes.get(node_id, {})
@@ -359,7 +406,9 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
         # Joern exposes them as CFG nodes on the same source line.
         if label != "RETURN" and has_ancestor_label(node_id, "RETURN", parent, ast_nodes):
             continue
-        if not direct_block_child(node_id, parent, ast_nodes):
+        if not source_statement_position(node_id, parent, ast_nodes, ast_spans):
+            continue
+        if enclosing_source_call(node_id, parent, ast_nodes, ast_spans) is not None:
             continue
         line_start = ast_spans.get(node_id, {}).get("line_start") or node.get("line")
         if not isinstance(line_start, int):
@@ -1079,6 +1128,56 @@ def ast_contains(root_id, node_id, parent):
     return False
 
 
+def goto_true_target(
+    true_body, ordered, parent, children, ast_nodes, ast_spans,
+):
+    jump_labels = []
+    queue = deque(children.get(true_body, []))
+    while queue:
+        current = queue.popleft()
+        node = ast_nodes.get(current, {})
+        raw = ast_spans.get(current, {})
+        node_label = raw.get("label") or node.get("label")
+        if node_label == "JUMP_LABEL":
+            label = str(raw.get("name") or raw.get("code") or node.get("code") or "").strip()
+            if label:
+                jump_labels.append(label)
+        queue.extend(children.get(current, []))
+    if not jump_labels:
+        return None
+
+    for label in jump_labels:
+        targets = [
+            node_id for node_id, node in ast_nodes.items()
+            if (ast_spans.get(node_id, {}).get("label") or node.get("label")) == "JUMP_TARGET"
+            and str(
+                ast_spans.get(node_id, {}).get("name")
+                or node.get("code") or ""
+            ).strip() == label
+        ]
+        for jump_target in targets:
+            block = parent.get(jump_target)
+            if ast_nodes.get(block, {}).get("label") != "BLOCK":
+                continue
+            target_order = ast_spans.get(jump_target, {}).get("order")
+            if not isinstance(target_order, int):
+                continue
+            following = sorted(
+                (child for child in children.get(block, [])
+                 if isinstance(ast_spans.get(child, {}).get("order"), int)
+                 and ast_spans[child]["order"] > target_order),
+                key=lambda child: ast_spans[child]["order"],
+            )
+            for sibling in following:
+                hits = [
+                    target for target in ordered
+                    if ast_contains(sibling, target, parent)
+                ]
+                if len(hits) == 1:
+                    return hits[0]
+    return None
+
+
 def structural_true_target(
     src, ordered, by_raw, parent, children, ast_nodes, ast_spans,
 ):
@@ -1091,6 +1190,16 @@ def structural_true_target(
         child for child in children.get(control_id, [])
         if ast_nodes.get(child, {}).get("label") == "BLOCK"
     ]
+    if not body_blocks and control_type in {"WHILE", "FOR", "DO"}:
+        for child in children.get(control_id, []):
+            if ast_contains(child, src, parent):
+                continue
+            hits = [
+                target for target in ordered
+                if ast_contains(child, target, parent)
+            ]
+            if len(hits) == 1:
+                return hits[0]
     if not body_blocks:
         return None
 
@@ -1100,6 +1209,13 @@ def structural_true_target(
     ]
     if len(true_hits) == 1:
         return true_hits[0]
+
+    if control_type == "IF":
+        abrupt_target = goto_true_target(
+            true_body, ordered, parent, children, ast_nodes, ast_spans,
+        )
+        if abrupt_target is not None:
+            return abrupt_target
 
     if control_type != "IF" or len(ordered) != 2:
         return None
