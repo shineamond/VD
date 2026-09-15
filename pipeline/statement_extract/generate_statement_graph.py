@@ -1128,6 +1128,48 @@ def ast_contains(root_id, node_id, parent):
     return False
 
 
+def control_structure_type(node_id, ast_nodes, ast_spans):
+    raw_type = str(ast_spans.get(node_id, {}).get("control_structure_type") or "").upper()
+    if raw_type:
+        return raw_type
+    return str(ast_nodes.get(node_id, {}).get("code") or "").split(" ", 1)[0].upper().rstrip(";")
+
+
+def break_true_target(
+    true_body, ordered, parent, children, ast_nodes, ast_spans,
+):
+    """Resolve an `if (cond) break;` true branch structurally."""
+    break_nodes = []
+    queue = deque([true_body])
+    while queue:
+        current = queue.popleft()
+        if (
+            ast_nodes.get(current, {}).get("label") == "CONTROL_STRUCTURE"
+            and control_structure_type(current, ast_nodes, ast_spans) == "BREAK"
+        ):
+            break_nodes.append(current)
+            continue
+        queue.extend(children.get(current, []))
+    if len(break_nodes) != 1:
+        return None
+
+    current = parent.get(break_nodes[0])
+    while current is not None:
+        if (
+            ast_nodes.get(current, {}).get("label") == "CONTROL_STRUCTURE"
+            and control_structure_type(current, ast_nodes, ast_spans) in {"WHILE", "FOR", "DO"}
+        ):
+            outside = [
+                target for target in ordered
+                if not ast_contains(current, target, parent)
+            ]
+            if len(outside) == 1:
+                return outside[0]
+            return None
+        current = parent.get(current)
+    return None
+
+
 def goto_true_target(
     true_body, ordered, parent, children, ast_nodes, ast_spans,
 ):
@@ -1211,6 +1253,11 @@ def structural_true_target(
         return true_hits[0]
 
     if control_type == "IF":
+        abrupt_target = break_true_target(
+            true_body, ordered, parent, children, ast_nodes, ast_spans,
+        )
+        if abrupt_target is not None:
+            return abrupt_target
         abrupt_target = goto_true_target(
             true_body, ordered, parent, children, ast_nodes, ast_spans,
         )
@@ -1266,7 +1313,7 @@ def label_cfg(cfg_edges, nodes, case_labels, parent, children, ast_nodes, ast_sp
         label = None
         if src_node["kind"] == "switch":
             label = case_for_line(case_labels, dst_node["line_start"])
-        elif src_node["kind"] == "predicate" and len(outgoing[src]) > 1:
+        elif src_node["kind"] == "predicate":
             ordered = sorted(outgoing[src], key=lambda raw_id: (
                 by_raw[raw_id]["line_start"] or 10**9,
                 by_raw[raw_id]["code"], raw_id,
@@ -1274,13 +1321,14 @@ def label_cfg(cfg_edges, nodes, case_labels, parent, children, ast_nodes, ast_sp
             true_target = structural_true_target(
                 src, ordered, by_raw, parent, children, ast_nodes, ast_spans,
             )
-            if true_target is None:
+            if len(ordered) > 1 and true_target is None:
                 raise ValueError(
                     f"Unable to identify structural true target for {src_node}"
                 )
-            # Labels describe the evaluated predicate as written; unary `!`
-            # is part of that predicate and must not trigger another inversion.
-            label = "true" if dst == true_target else "false"
+            if true_target is not None:
+                # Labels describe the evaluated predicate as written; unary `!`
+                # is part of that predicate and must not trigger another inversion.
+                label = "true" if dst == true_target else "false"
         else:
             src_case = case_for_line(case_labels, src_node["line_start"])
             dst_case = case_for_line(case_labels, dst_node["line_start"])

@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 
 from pipeline.statement_extract.generate_statement_graph import (
-    authoritative_ast_code, enclosing_source_call, goto_true_target, label_cfg, project_cfg,
+    authoritative_ast_code, break_true_target, enclosing_source_call, goto_true_target, label_cfg, project_cfg,
     source_local, source_statement, source_statement_position,
 )
 
@@ -106,6 +106,77 @@ class StatementGeneratorRegressionTests(unittest.TestCase):
                 "true", ["continuation", "return"], parent, children, ast_nodes, ast_spans,
             ),
             "return",
+        )
+
+    def test_break_true_target_exits_nearest_enclosing_loop(self) -> None:
+        ast_nodes = {
+            "loop": {"label": "CONTROL_STRUCTURE", "code": "while (cur)"},
+            "loop_cond": {"label": "CALL", "code": "cur"},
+            "body": {"label": "BLOCK"},
+            "if": {"label": "CONTROL_STRUCTURE", "code": "if (level == 0) break;"},
+            "cond": {"label": "CALL", "code": "level == 0"},
+            "true": {"label": "BLOCK", "code": "<empty>"},
+            "break": {"label": "CONTROL_STRUCTURE", "code": "break;"},
+            "next": {"label": "CALL", "code": "NEXT"},
+            "after": {"label": "CALL", "code": "CUR == 0"},
+        }
+        parent = {
+            "loop_cond": "loop", "body": "loop", "if": "body",
+            "cond": "if", "true": "if", "break": "true", "next": "body",
+        }
+        children = {
+            "loop": ["loop_cond", "body"], "body": ["if", "next"],
+            "if": ["cond", "true"], "true": ["break"],
+        }
+        spans = {"break": {"control_structure_type": "BREAK"},
+                 "loop": {"control_structure_type": "WHILE"}}
+        self.assertEqual(
+            break_true_target(
+                "true", ["next", "after"], parent, children, ast_nodes, spans,
+            ),
+            "after",
+        )
+
+
+    def test_single_projected_true_successor_is_labeled_true(self) -> None:
+        nodes = [
+            {"raw_id": "pred", "kind": "predicate", "control_type": "IF", "line_start": 1, "code": "cond"},
+            {"raw_id": "ret", "kind": "return", "control_type": None, "line_start": 2, "code": "return;"},
+        ]
+        ast_nodes = {
+            "if": {"label": "CONTROL_STRUCTURE", "code": "if (cond) return;"},
+            "pred": {"label": "CALL", "code": "cond"},
+            "body": {"label": "BLOCK", "code": "<empty>"},
+            "ret": {"label": "RETURN", "code": "return;"},
+        }
+        parent = {"pred": "if", "body": "if", "ret": "body"}
+        children = {"if": ["pred", "body"], "body": ["ret"]}
+        self.assertEqual(
+            label_cfg(
+                {("pred", "ret")}, nodes, {}, parent, children, ast_nodes, {},
+            ),
+            [("pred", "ret", "true")],
+        )
+
+    def test_single_ambiguous_successor_remains_unlabeled(self) -> None:
+        nodes = [
+            {"raw_id": "pred", "kind": "predicate", "control_type": "IF", "line_start": 1, "code": "cond"},
+            {"raw_id": "next", "kind": "statement", "control_type": None, "line_start": 2, "code": "next();"},
+        ]
+        ast_nodes = {
+            "block": {"label": "BLOCK"},
+            "if": {"label": "CONTROL_STRUCTURE", "code": "if (cond) ;"},
+            "pred": {"label": "CALL", "code": "cond"},
+            "body": {"label": "BLOCK", "code": "<empty>"},
+            "next": {"label": "CALL", "code": "next();"},
+        }
+        parent = {"if": "block", "pred": "if", "body": "if", "next": "block"}
+        children = {"block": ["if", "next"], "if": ["pred", "body"]}
+        self.assertEqual(
+            label_cfg(
+                {("pred", "next")}, nodes, {}, parent, children, ast_nodes, {},
+            ),
+            [("pred", "next", None)],
         )
 
     def test_cfg_fanout_statement_is_not_treated_as_predicate(self) -> None:

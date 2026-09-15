@@ -2,3 +2,4 @@
 primevul_0	c	primevul_0.c	ssl_get_algorithm2	real PrimeVul multiline macro predicate must not create synthetic declaration CFG nodes
 primevul_101916	c	primevul_101916.c	probe_cfg_projection	predicate expression descendants must not overproject CFG fanout
 primevul_101918	c	primevul_101918.c	probe_goto_true_branch	abrupt goto true branch must preserve branch labels through macro CFG fanout
+primevul_101919	c	primevul_101919.c	probe_break_true_branch	unbraced break true branch must exit the nearest enclosing loop

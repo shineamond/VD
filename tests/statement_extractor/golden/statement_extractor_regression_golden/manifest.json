@@ -1,5 +1,5 @@
 {
-  "case_count": 3,
+  "case_count": 4,
   "cases": [
     {
       "fixture_sha256": "67cbf232cd3285e2fdaec24ea7665a70d4b5c4131bb87e2367553e4f76867258",
@@ -27,6 +27,15 @@
       "purpose": "abrupt goto true branch must preserve branch labels through macro CFG fanout",
       "sample_id": "primevul_101918",
       "source_file": "primevul_101918.c"
+    },
+    {
+      "fixture_sha256": "57b874bf872f9918fd3782eb95f7c51b500f31410f8527ce39309e993b027d4f",
+      "graph_sha256": "3591745afe30e43bf0081598292468abee362fa5d5e08567fc6a7e4cf514107f",
+      "language": "c",
+      "method_name": "probe_break_true_branch",
+      "purpose": "unbraced break true branch must exit the nearest enclosing loop",
+      "sample_id": "primevul_101919",
+      "source_file": "primevul_101919.c"
     }
   ],
   "graph_schema_version": 4,

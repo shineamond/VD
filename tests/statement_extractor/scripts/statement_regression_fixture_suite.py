@@ -12,9 +12,10 @@ FIXTURES = ROOT / "tests/statement_extractor/fixtures/regression"
 def assert_regression_graphs(root: Path) -> None:
     paths = sorted(root.glob("*.json"))
     assert [path.stem for path in paths] == [
-        "primevul_0", "primevul_101916", "primevul_101918",
+        "primevul_0", "primevul_101916", "primevul_101918", "primevul_101919",
     ], paths
     graphs = {path.stem: json.loads(path.read_text(encoding="utf-8")) for path in paths}
+
     graph = graphs["primevul_0"]
     nodes = {node["id"]: node for node in graph["nodes"]}
     predicate = next(node for node in graph["nodes"] if node["kind"] == "predicate")
@@ -119,6 +120,37 @@ def assert_regression_graphs(root: Path) -> None:
         node["kind"] == "predicate" and node["line_start"] == skip_blanks["line_start"]
         for node in abrupt["nodes"]
     ), abrupt["nodes"]
+    
+    break_graph = graphs["primevul_101919"]
+    break_nodes = {node["id"]: node for node in break_graph["nodes"]}
+    break_predicate = next(
+        node for node in break_graph["nodes"]
+        if node["kind"] == "predicate" and node["code"] == "level == 0"
+    )
+    break_cfg = [
+        edge for edge in break_graph["edges"]
+        if edge["type"] == "CFG" and edge["src"] == break_predicate["id"]
+    ]
+    exit_predicate = next(
+        node for node in break_graph["nodes"]
+        if node["kind"] == "predicate" and node["code"] == "CUR == 0"
+    )
+    exit_cfg = [
+        edge for edge in break_graph["edges"]
+        if edge["type"] == "CFG" and edge["src"] == exit_predicate["id"]
+    ]
+    assert len(exit_cfg) == 1, exit_cfg
+    assert exit_cfg[0]["label"] == "true", exit_cfg
+    assert break_nodes[exit_cfg[0]["dst"]]["code"] == "return;", exit_cfg
+
+    break_targets = {
+        edge["label"]: break_nodes[edge["dst"]]["code"]
+        for edge in break_cfg
+    }
+    assert break_targets == {
+        "true": "CUR == 0",
+        "false": "NEXT;",
+    }, break_targets
     assert not any(
         node["kind"] == "predicate"
         and str(node.get("control_type") or "").startswith("PUSH(")

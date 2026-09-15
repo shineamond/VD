@@ -1,0 +1,299 @@
+{
+  "abstraction": "statement_ir",
+  "counts": {
+    "cdg_edges": 8,
+    "cfg_edges": 10,
+    "ddg_edges": 6,
+    "nodes": 9
+  },
+  "edges": [
+    {
+      "dst": 3,
+      "label": null,
+      "src": 2,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 3,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 3,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 3,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 6,
+      "label": null,
+      "src": 3,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 5,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 6,
+      "label": null,
+      "src": 5,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 8,
+      "label": null,
+      "src": 7,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 1,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 3,
+      "label": "true",
+      "src": 2,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 7,
+      "label": "false",
+      "src": 2,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 4,
+      "label": "true",
+      "src": 3,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 6,
+      "label": "false",
+      "src": 3,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 4,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 6,
+      "label": "false",
+      "src": 5,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 7,
+      "label": "true",
+      "src": 5,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 6,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 8,
+      "label": "true",
+      "src": 7,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "ctxt"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "ctxt"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 6,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "ctxt"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 7,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "ctxt"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "level"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 4,
+      "symbols": [
+        "level"
+      ],
+      "type": "DDG"
+    }
+  ],
+  "method": {
+    "line_end": 21,
+    "line_start": 8,
+    "name": "probe_break_true_branch"
+  },
+  "nodes": [
+    {
+      "code": "ProbeContext *ctxt",
+      "control_type": null,
+      "declared_name": "ctxt",
+      "declared_type": "ProbeContext*",
+      "id": 0,
+      "kind": "parameter",
+      "line_end": 8,
+      "line_start": 8,
+      "scope_depth": 0
+    },
+    {
+      "code": "int level = 1;",
+      "control_type": null,
+      "declared_name": "level",
+      "declared_type": "int",
+      "id": 1,
+      "kind": "declaration",
+      "line_end": 10,
+      "line_start": 10,
+      "scope_depth": 0
+    },
+    {
+      "code": "CUR != 0",
+      "control_type": "WHILE",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 2,
+      "kind": "predicate",
+      "line_end": 11,
+      "line_start": 11,
+      "scope_depth": 0
+    },
+    {
+      "code": "CUR == ']'",
+      "control_type": "IF",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 3,
+      "kind": "predicate",
+      "line_end": 12,
+      "line_start": 12,
+      "scope_depth": 1
+    },
+    {
+      "code": "level--;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 4,
+      "kind": "statement",
+      "line_end": 13,
+      "line_start": 13,
+      "scope_depth": 2
+    },
+    {
+      "code": "level == 0",
+      "control_type": "IF",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 5,
+      "kind": "predicate",
+      "line_end": 14,
+      "line_start": 14,
+      "scope_depth": 2
+    },
+    {
+      "code": "NEXT;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 6,
+      "kind": "statement",
+      "line_end": 17,
+      "line_start": 17,
+      "scope_depth": 1
+    },
+    {
+      "code": "CUR == 0",
+      "control_type": "IF",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 7,
+      "kind": "predicate",
+      "line_end": 19,
+      "line_start": 19,
+      "scope_depth": 0
+    },
+    {
+      "code": "return;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 8,
+      "kind": "return",
+      "line_end": 20,
+      "line_start": 20,
+      "scope_depth": 0
+    }
+  ],
+  "sample_id": "primevul_101919",
+  "schema_version": 4
+}
