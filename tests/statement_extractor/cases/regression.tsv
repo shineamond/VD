@@ -5,3 +5,4 @@ primevul_101918	c	primevul_101918.c	probe_goto_true_branch	abrupt goto true bran
 primevul_101919	c	primevul_101919.c	probe_break_true_branch	unbraced break true branch must exit the nearest enclosing loop
 primevul_10289	c	primevul_10289.c	probe_for_multi_update	for loop with comma-separated updates must label body as true branch
 primevul_105169	c	primevul_105169.c	probe_for_empty_body	empty-body for loop must use update as structural true branch
+primevul_11355	c	primevul_11355.c	probe_continue_true_branch	unbraced continue true branch must re-enter nearest enclosing loop

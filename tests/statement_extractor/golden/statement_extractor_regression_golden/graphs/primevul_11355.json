@@ -1,0 +1,200 @@
+{
+  "abstraction": "statement_ir",
+  "counts": {
+    "cdg_edges": 2,
+    "cfg_edges": 4,
+    "ddg_edges": 8,
+    "nodes": 6
+  },
+  "edges": [
+    {
+      "dst": 3,
+      "label": null,
+      "src": 4,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 4,
+      "symbols": [],
+      "type": "CDG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 2,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 3,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 3,
+      "label": "true",
+      "src": 4,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 5,
+      "label": "false",
+      "src": 4,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "items"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "items"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "items"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "n"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 2,
+      "symbols": [
+        "i"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 2,
+      "symbols": [
+        "i"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 2,
+      "symbols": [
+        "i"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 3,
+      "symbols": [
+        "items[i]"
+      ],
+      "type": "DDG"
+    }
+  ],
+  "method": {
+    "line_end": 12,
+    "line_start": 1,
+    "name": "probe_continue_true_branch"
+  },
+  "nodes": [
+    {
+      "code": "int *items",
+      "control_type": null,
+      "declared_name": "items",
+      "declared_type": "int*",
+      "id": 0,
+      "kind": "parameter",
+      "line_end": 1,
+      "line_start": 1,
+      "scope_depth": 0
+    },
+    {
+      "code": "int n",
+      "control_type": null,
+      "declared_name": "n",
+      "declared_type": "int",
+      "id": 1,
+      "kind": "parameter",
+      "line_end": 1,
+      "line_start": 1,
+      "scope_depth": 0
+    },
+    {
+      "code": "int i = 0;",
+      "control_type": null,
+      "declared_name": "i",
+      "declared_type": "int",
+      "id": 2,
+      "kind": "declaration",
+      "line_end": 3,
+      "line_start": 3,
+      "scope_depth": 0
+    },
+    {
+      "code": "items[i] = i;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 3,
+      "kind": "statement",
+      "line_end": 6,
+      "line_start": 6,
+      "scope_depth": 1
+    },
+    {
+      "code": "i < n && items[i] != 0",
+      "control_type": "IF",
+      "declared_name": null,
+      "declared_type": null,
+      "id": 4,
+      "kind": "predicate",
+      "line_end": 7,
+      "line_start": 7,
+      "scope_depth": 1
+    },
+    {
+      "code": "items[i] = 0;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 5,
+      "kind": "statement",
+      "line_end": 9,
+      "line_start": 9,
+      "scope_depth": 1
+    }
+  ],
+  "sample_id": "primevul_11355",
+  "schema_version": 4
+}

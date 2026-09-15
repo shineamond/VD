@@ -13,7 +13,7 @@ def assert_regression_graphs(root: Path) -> None:
     paths = sorted(root.glob("*.json"))
     assert [path.stem for path in paths] == [
         "primevul_0", "primevul_101916", "primevul_101918", "primevul_101919",
-        "primevul_10289", "primevul_105169",
+        "primevul_10289", "primevul_105169", "primevul_11355",
     ], paths
     graphs = {path.stem: json.loads(path.read_text(encoding="utf-8")) for path in paths}
 
@@ -218,6 +218,24 @@ def assert_regression_graphs(root: Path) -> None:
         and edge["label"] is None
         for edge in empty_for["edges"]
     ), empty_for["edges"]
+
+    continue_graph = graphs["primevul_11355"]
+    continue_nodes = {node["id"]: node for node in continue_graph["nodes"]}
+    continue_predicate = next(
+        node for node in continue_graph["nodes"]
+        if node["kind"] == "predicate" and node["code"] == "i < n && items[i] != 0"
+    )
+    continue_cfg = [
+        edge for edge in continue_graph["edges"]
+        if edge["type"] == "CFG" and edge["src"] == continue_predicate["id"]
+    ]
+    assert {
+        (edge["label"], continue_nodes[edge["dst"]]["code"])
+        for edge in continue_cfg
+    } == {
+        ("true", "items[i] = i;"),
+        ("false", "items[i] = 0;"),
+    }, continue_cfg
 
     assert not any(
         node["kind"] == "predicate"

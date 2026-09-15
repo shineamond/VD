@@ -1,5 +1,5 @@
 {
-  "case_count": 6,
+  "case_count": 7,
   "cases": [
     {
       "fixture_sha256": "67cbf232cd3285e2fdaec24ea7665a70d4b5c4131bb87e2367553e4f76867258",
@@ -54,6 +54,15 @@
       "purpose": "empty-body for loop must use update as structural true branch",
       "sample_id": "primevul_105169",
       "source_file": "primevul_105169.c"
+    },
+    {
+      "fixture_sha256": "63cfcfae1a75a4aca84157aadef4db5f17f683f9617d8554f66e0065373c3980",
+      "graph_sha256": "a16c6659b9c88479f4d672624bae5f40539e7f7273b820f43cc4558c98cafd3d",
+      "language": "c",
+      "method_name": "probe_continue_true_branch",
+      "purpose": "unbraced continue true branch must re-enter nearest enclosing loop",
+      "sample_id": "primevul_11355",
+      "source_file": "primevul_11355.c"
     }
   ],
   "graph_schema_version": 4,

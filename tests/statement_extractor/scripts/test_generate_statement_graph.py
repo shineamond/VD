@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 
 from pipeline.statement_extract.generate_statement_graph import (
-    authoritative_ast_code, break_true_target, enclosing_source_call, goto_true_target, label_cfg, project_cfg,
+    authoritative_ast_code, break_true_target, continue_true_target, enclosing_source_call, goto_true_target, label_cfg, project_cfg,
     source_local, source_statement, source_statement_position, structural_true_target,
 )
 
@@ -172,6 +172,42 @@ class StatementGeneratorRegressionTests(unittest.TestCase):
             "return",
         )
 
+    def test_continue_true_target_reenters_nearest_enclosing_while(self) -> None:
+        ast_nodes = {
+            "loop": {"label": "CONTROL_STRUCTURE", "code": "while (1)"},
+            "loop_cond": {"label": "LITERAL", "code": "1"},
+            "body": {"label": "BLOCK"},
+            "entry": {"label": "CALL", "code": "entry();"},
+            "if": {"label": "CONTROL_STRUCTURE", "code": "if (cond) continue;"},
+            "cond": {"label": "CALL", "code": "cond"},
+            "true": {"label": "BLOCK", "code": "<empty>"},
+            "continue": {"label": "CONTROL_STRUCTURE", "code": "continue;"},
+            "next": {"label": "CALL", "code": "next();"},
+        }
+        parent = {
+            "loop_cond": "loop", "body": "loop", "entry": "body", "if": "body",
+            "cond": "if", "true": "if", "continue": "true", "next": "body",
+        }
+        children = {
+            "loop": ["loop_cond", "body"], "body": ["entry", "if", "next"],
+            "if": ["cond", "true"], "true": ["continue"],
+        }
+        spans = {
+            "loop": {"control_structure_type": "WHILE"},
+            "continue": {"control_structure_type": "CONTINUE"},
+            "loop_cond": {"order": 1}, "body": {"order": 2},
+        }
+        by_raw = {
+            "entry": {"kind": "statement", "line_start": 2, "code": "entry();"},
+            "next": {"kind": "statement", "line_start": 5, "code": "next();"},
+        }
+        self.assertEqual(
+            continue_true_target(
+                "true", ["entry", "next"], by_raw, parent, children, ast_nodes, spans,
+            ),
+            "entry",
+        )
+
     def test_break_true_target_exits_nearest_enclosing_loop(self) -> None:
         ast_nodes = {
             "loop": {"label": "CONTROL_STRUCTURE", "code": "while (cur)"},
@@ -201,6 +237,40 @@ class StatementGeneratorRegressionTests(unittest.TestCase):
             "after",
         )
 
+
+    def test_merged_continue_and_fallthrough_successor_is_unlabeled(self) -> None:
+        nodes = [
+            {"raw_id": "if_pred", "kind": "predicate", "control_type": "IF", "line_start": 3, "code": "x == 2"},
+            {"raw_id": "do_pred", "kind": "predicate", "control_type": "DO", "line_start": 5, "code": "x > 0"},
+        ]
+        ast_nodes = {
+            "do": {"label": "CONTROL_STRUCTURE", "code": "do"},
+            "body": {"label": "BLOCK", "code": "{ ... }"},
+            "if": {"label": "CONTROL_STRUCTURE", "code": "if (x == 2) continue;"},
+            "if_pred": {"label": "CALL", "code": "x == 2"},
+            "true": {"label": "BLOCK", "code": "<empty>"},
+            "continue": {"label": "CONTROL_STRUCTURE", "code": "continue;"},
+            "do_pred": {"label": "CALL", "code": "x > 0"},
+        }
+        parent = {
+            "body": "do", "do_pred": "do", "if": "body",
+            "if_pred": "if", "true": "if", "continue": "true",
+        }
+        children = {
+            "do": ["body", "do_pred"], "body": ["if"],
+            "if": ["if_pred", "true"], "true": ["continue"],
+        }
+        spans = {
+            "do": {"control_structure_type": "DO"},
+            "continue": {"control_structure_type": "CONTINUE"},
+            "if": {"order": 1}, "body": {"order": 1}, "do_pred": {"order": 2},
+        }
+        self.assertEqual(
+            label_cfg(
+                {("if_pred", "do_pred")}, nodes, {}, parent, children, ast_nodes, spans,
+            ),
+            [("if_pred", "do_pred", None)],
+        )
 
     def test_single_projected_true_successor_is_labeled_true(self) -> None:
         nodes = [

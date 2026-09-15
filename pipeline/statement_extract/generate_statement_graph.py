@@ -1207,6 +1207,80 @@ def break_true_target(
     return None
 
 
+def continue_true_target(
+    true_body, ordered, by_raw, parent, children, ast_nodes, ast_spans,
+):
+    """Resolve an `if (cond) continue;` true branch structurally."""
+    continue_nodes = []
+    queue = deque([true_body])
+    while queue:
+        current = queue.popleft()
+        if (
+            ast_nodes.get(current, {}).get("label") == "CONTROL_STRUCTURE"
+            and control_structure_type(current, ast_nodes, ast_spans) == "CONTINUE"
+        ):
+            continue_nodes.append(current)
+            continue
+        queue.extend(children.get(current, []))
+    if len(continue_nodes) != 1:
+        return None
+
+    current = parent.get(continue_nodes[0])
+    while current is not None:
+        if (
+            ast_nodes.get(current, {}).get("label") == "CONTROL_STRUCTURE"
+            and control_structure_type(current, ast_nodes, ast_spans) in {"WHILE", "FOR", "DO"}
+        ):
+            loop_type = control_structure_type(current, ast_nodes, ast_spans)
+            inside = [
+                target for target in ordered
+                if ast_contains(current, target, parent)
+            ]
+            if loop_type == "FOR":
+                updates = [
+                    target for target in inside
+                    if by_raw.get(target, {}).get("kind") == "for_update"
+                ]
+                if updates:
+                    return min(
+                        updates,
+                        key=lambda target: (
+                            by_raw.get(target, {}).get("line_start") or 10**9,
+                            ast_spans.get(target, {}).get("order")
+                            if isinstance(ast_spans.get(target, {}).get("order"), int)
+                            else 10**9,
+                            target,
+                        ),
+                    )
+
+            predicates = [
+                target for target in inside
+                if by_raw.get(target, {}).get("kind") == "predicate"
+                and by_raw.get(target, {}).get("control_type") == loop_type
+            ]
+            if len(predicates) == 1:
+                return predicates[0]
+
+            ordered_children = ordered_ast_children(current, children, ast_spans)
+            body_root = ordered_children[-1] if ordered_children else None
+            body_hits = [
+                target for target in inside
+                if body_root is not None and ast_contains(body_root, target, parent)
+            ]
+            if body_hits:
+                return min(
+                    body_hits,
+                    key=lambda target: (
+                        by_raw.get(target, {}).get("line_start") or 10**9,
+                        by_raw.get(target, {}).get("code") or "",
+                        target,
+                    ),
+                )
+            return None
+        current = parent.get(current)
+    return None
+
+
 def goto_true_target(
     true_body, ordered, parent, children, ast_nodes, ast_spans,
 ):
@@ -1314,6 +1388,11 @@ def structural_true_target(
         )
         if abrupt_target is not None:
             return abrupt_target
+        abrupt_target = continue_true_target(
+            true_body, ordered, by_raw, parent, children, ast_nodes, ast_spans,
+        )
+        if abrupt_target is not None:
+            return abrupt_target
         abrupt_target = goto_true_target(
             true_body, ordered, parent, children, ast_nodes, ast_spans,
         )
@@ -1351,6 +1430,80 @@ def structural_true_target(
             return next(target for target in ordered if target != hits[0])
     return None
 
+def structural_false_target(
+    src, ordered, by_raw, parent, children, ast_nodes, ast_spans,
+):
+    """Resolve an IF false/fallthrough target when it survives CFG projection."""
+    control_id = parent.get(src)
+    if (
+        ast_nodes.get(control_id, {}).get("label") != "CONTROL_STRUCTURE"
+        or by_raw.get(src, {}).get("control_type") != "IF"
+    ):
+        return None
+
+    body_blocks = [
+        child for child in children.get(control_id, [])
+        if ast_nodes.get(child, {}).get("label") == "BLOCK"
+    ]
+    if len(body_blocks) > 1:
+        false_hits = [
+            target for target in ordered
+            if ast_contains(body_blocks[1], target, parent)
+        ]
+        if len(false_hits) == 1:
+            return false_hits[0]
+
+    enclosing_block = parent.get(control_id)
+    if ast_nodes.get(enclosing_block, {}).get("label") != "BLOCK":
+        return None
+    control_order = ast_spans.get(control_id, {}).get("order")
+    if isinstance(control_order, int):
+        following = sorted(
+            (child for child in children.get(enclosing_block, [])
+             if isinstance(ast_spans.get(child, {}).get("order"), int)
+             and ast_spans[child]["order"] > control_order),
+            key=lambda child: ast_spans[child]["order"],
+        )
+        for sibling in following:
+            hits = [
+                target for target in ordered
+                if ast_contains(sibling, target, parent)
+            ]
+            if len(hits) == 1:
+                return hits[0]
+
+    loop_id = parent.get(enclosing_block)
+    if ast_nodes.get(loop_id, {}).get("label") != "CONTROL_STRUCTURE":
+        return None
+    loop_type = control_structure_type(loop_id, ast_nodes, ast_spans)
+    if loop_type not in {"WHILE", "FOR", "DO"}:
+        return None
+    if loop_type == "FOR":
+        updates = [
+            target for target in ordered
+            if by_raw.get(target, {}).get("kind") == "for_update"
+        ]
+        if updates:
+            return min(
+                updates,
+                key=lambda target: (
+                    by_raw.get(target, {}).get("line_start") or 10**9,
+                    ast_spans.get(target, {}).get("order")
+                    if isinstance(ast_spans.get(target, {}).get("order"), int)
+                    else 10**9,
+                    target,
+                ),
+            )
+    predicates = [
+        target for target in ordered
+        if by_raw.get(target, {}).get("kind") == "predicate"
+        and by_raw.get(target, {}).get("control_type") == loop_type
+    ]
+    if len(predicates) == 1:
+        return predicates[0]
+    return None
+
+
 def label_cfg(cfg_edges, nodes, case_labels, parent, children, ast_nodes, ast_spans):
     by_raw = {node["raw_id"]: node for node in nodes}
     outgoing: dict[str, list[str]] = defaultdict(list)
@@ -1377,11 +1530,14 @@ def label_cfg(cfg_edges, nodes, case_labels, parent, children, ast_nodes, ast_sp
             true_target = structural_true_target(
                 src, ordered, by_raw, parent, children, ast_nodes, ast_spans,
             )
+            false_target = structural_false_target(
+                src, ordered, by_raw, parent, children, ast_nodes, ast_spans,
+            )
             if len(ordered) > 1 and true_target is None:
                 raise ValueError(
                     f"Unable to identify structural true target for {src_node}"
                 )
-            if true_target is not None:
+            if true_target is not None and true_target != false_target:
                 # Labels describe the evaluated predicate as written; unary `!`
                 # is part of that predicate and must not trigger another inversion.
                 label = "true" if dst == true_target else "false"
