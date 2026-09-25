@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "version": 1,
+  "name": "git_history_targeted_fallbacks",
+  "contract": {
+    "semantic_authority": false,
+    "source_identity_authority": false,
+    "source_revision_authority": false,
+    "access_recovery_only": true,
+    "advertised_refs_transport_only": true
+  },
+  "entries": [
+    {
+      "repository_context": "github.com/chromium/chromium",
+      "access_clone_url": "https://chromium.googlesource.com/chromium/src.git",
+      "advertised_refs": [
+        "refs/tags/51.0.2704.117"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "server_rejects_unadvertised_exact_sha_fetch"
+    }
+  ]
+}
