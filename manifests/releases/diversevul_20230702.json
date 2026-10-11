@@ -1,0 +1,156 @@
+{
+  "classification_rows_total": 330492,
+  "dataset": "diversevul",
+  "download_tool": "curl",
+  "excluded_upstream_paths": [],
+  "files": {
+    "diversevul_20230702.json": {
+      "blank_lines": 0,
+      "fields": {
+        "commit_id": {
+          "null_rows": 0,
+          "present_rows": 330492,
+          "types": [
+            "string"
+          ]
+        },
+        "cwe": {
+          "null_rows": 0,
+          "present_rows": 330492,
+          "types": [
+            "array"
+          ]
+        },
+        "func": {
+          "null_rows": 0,
+          "present_rows": 330492,
+          "types": [
+            "string"
+          ]
+        },
+        "hash": {
+          "null_rows": 0,
+          "present_rows": 330492,
+          "types": [
+            "integer"
+          ]
+        },
+        "message": {
+          "null_rows": 0,
+          "present_rows": 330492,
+          "types": [
+            "string"
+          ]
+        },
+        "project": {
+          "null_rows": 0,
+          "present_rows": 330492,
+          "types": [
+            "string"
+          ]
+        },
+        "size": {
+          "null_rows": 0,
+          "present_rows": 330492,
+          "types": [
+            "integer"
+          ]
+        },
+        "target": {
+          "null_rows": 0,
+          "present_rows": 330492,
+          "types": [
+            "integer"
+          ]
+        }
+      },
+      "google_drive_file_id": "12IWKhmLhq7qn5B_iXgn5YerOQtkH-6RG",
+      "json_object_rows": 330492,
+      "physical_lines": 330492,
+      "rows": 330492,
+      "serialization": "jsonl",
+      "sha256": "7937c26003c4c24a396747432487e8abdd1c4622b5547ae93855bee15266bd57",
+      "size_bytes": 736915162
+    },
+    "diversevul_20230702_metadata.json": {
+      "blank_lines": 1,
+      "fields": {
+        "CVE": {
+          "null_rows": 3472,
+          "present_rows": 7511,
+          "types": [
+            "null",
+            "string"
+          ]
+        },
+        "CWE": {
+          "null_rows": 201,
+          "present_rows": 7511,
+          "types": [
+            "null",
+            "string"
+          ]
+        },
+        "bug_info": {
+          "null_rows": 0,
+          "present_rows": 3472,
+          "types": [
+            "string"
+          ]
+        },
+        "commit_id": {
+          "null_rows": 0,
+          "present_rows": 7511,
+          "types": [
+            "string"
+          ]
+        },
+        "commit_url": {
+          "null_rows": 0,
+          "present_rows": 7511,
+          "types": [
+            "string"
+          ]
+        },
+        "project": {
+          "null_rows": 0,
+          "present_rows": 7511,
+          "types": [
+            "string"
+          ]
+        },
+        "repo_url": {
+          "null_rows": 0,
+          "present_rows": 7510,
+          "types": [
+            "string"
+          ]
+        }
+      },
+      "google_drive_file_id": "19cJ7avNtsziaYkrrYuW7FeFdvgrxoNLc",
+      "json_object_rows": 7511,
+      "physical_lines": 7512,
+      "rows": 7511,
+      "serialization": "jsonl",
+      "sha256": "974397b28f3f530e85faca31b27455a8bae0e1a114a6053368a4708d1c9c3454",
+      "size_bytes": 2200902
+    }
+  },
+  "generator": {
+    "path": "scripts/build_release_manifest.py",
+    "version": 3
+  },
+  "manifest_type": "raw_release",
+  "notes": [
+    "The official repository README points to these two Google Drive objects.",
+    "Both upstream files are newline-delimited JSON despite the .json suffix.",
+    "The metadata file contains one blank physical line; raw bytes are preserved without repair.",
+    "The upstream random/merged-dataset split artifacts are not part of this pinned downstream authority."
+  ],
+  "release": "2023-07-02",
+  "schema_version": 2,
+  "separately_managed_upstream_paths": [],
+  "source_descriptor_sha256": "462f806973abd9030a1ee9a9112a233d96c35edd19aab610a23ddf4979f85e3d",
+  "source_repository": "https://github.com/wagner-group/diversevul",
+  "source_repository_main_commit_observed": "50a2c18b810252a79c892d8b5d96cd61a656b2da"
+}

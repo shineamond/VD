@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "descriptor_type": "raw_release_source",
+  "dataset": "diversevul",
+  "release": "2023-07-02",
+  "download_tool": "curl",
+  "source_repository": "https://github.com/wagner-group/diversevul",
+  "source_repository_main_commit_observed": "50a2c18b810252a79c892d8b5d96cd61a656b2da",
+  "classification_files": [
+    "diversevul_20230702.json"
+  ],
+  "metadata_files": [
+    "diversevul_20230702_metadata.json"
+  ],
+  "files": {
+    "diversevul_20230702.json": {
+      "google_drive_file_id": "12IWKhmLhq7qn5B_iXgn5YerOQtkH-6RG",
+      "format": "jsonl",
+      "allow_blank_lines": false
+    },
+    "diversevul_20230702_metadata.json": {
+      "google_drive_file_id": "19cJ7avNtsziaYkrrYuW7FeFdvgrxoNLc",
+      "format": "jsonl",
+      "allow_blank_lines": true
+    }
+  },
+  "notes": [
+    "The official repository README points to these two Google Drive objects.",
+    "Both upstream files are newline-delimited JSON despite the .json suffix.",
+    "The metadata file contains one blank physical line; raw bytes are preserved without repair.",
+    "The upstream random/merged-dataset split artifacts are not part of this pinned downstream authority."
+  ]
+}

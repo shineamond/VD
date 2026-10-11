@@ -1,0 +1,410 @@
+{
+  "schema_version": 1,
+  "version": 3,
+  "name": "diversevul_git_remediation_candidates",
+  "contract": {
+    "semantic_authority": false,
+    "access_locators_only": true,
+    "exact_commit_verification_required": true,
+    "entry_order_is_not_semantic": true,
+    "candidate_order_is_priority": true,
+    "public_repository_mirror_registry_is_not_modified_by_verification": true
+  },
+  "entries": [
+    {
+      "repository_context": "git-wip-us.apache.org/trafficserver",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/apache/trafficserver.git",
+          "provenance": "project_public_repository_candidate",
+          "discovery_basis": "retired Apache git-wip endpoint redirects toward Apache Traffic Server GitHub; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.1wt.eu/haproxy",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/haproxy/haproxy.git",
+          "provenance": "project_public_mirror_candidate",
+          "discovery_basis": "HAProxy GitHub repository describes itself as mirror of git.haproxy.org; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.1wt.eu/haproxy-1.4",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/haproxy/haproxy.git",
+          "provenance": "project_public_mirror_candidate",
+          "discovery_basis": "HAProxy historical commits may be retained in project mirror; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.adiscon.com/rsyslog",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/rsyslog/rsyslog.git",
+          "provenance": "project_public_repository_candidate",
+          "discovery_basis": "Rsyslog project identifies GitHub as canonical; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.cyrusimap.org/cyrus-imapd",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/cyrusimap/cyrus-imapd.git",
+          "provenance": "project_public_repository_candidate",
+          "discovery_basis": "Cyrus IMAP public project repository candidate; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.cyrusimap.org/cyrus-sasl",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/cyrusimap/cyrus-sasl.git",
+          "provenance": "project_public_repository_candidate",
+          "discovery_basis": "Cyrus SASL public project repository candidate; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.dpdk.org/dpdk",
+      "candidates": [
+        {
+          "clone_url": "https://git.dpdk.org/dpdk",
+          "provenance": "project_host_path_correction_candidate",
+          "discovery_basis": "event host remains git.dpdk.org while metadata repo_url used dpdk.org/git path; exact commit verification required"
+        },
+        {
+          "clone_url": "https://github.com/DPDK/dpdk.git",
+          "provenance": "project_public_mirror_candidate",
+          "discovery_basis": "DPDK public GitHub mirror candidate; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.dpdk.org/dpdk-stable",
+      "candidates": [
+        {
+          "clone_url": "https://git.dpdk.org/dpdk-stable",
+          "provenance": "project_host_path_correction_candidate",
+          "discovery_basis": "event host remains git.dpdk.org while metadata repo_url used dpdk.org/git path; exact commit verification required"
+        },
+        {
+          "clone_url": "https://github.com/DPDK/dpdk-stable.git",
+          "provenance": "project_public_mirror_candidate",
+          "discovery_basis": "possible public project mirror; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.entrouvert.org/lasso",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/jhrozek/lasso.git",
+          "provenance": "public_fork_candidate",
+          "discovery_basis": "GitHub commit index reports the exact demanded SHA in this public fork; remediation verifier must re-verify exact commit"
+        },
+        {
+          "clone_url": "https://github.com/Mergesium/lasso.git",
+          "provenance": "public_fork_candidate",
+          "discovery_basis": "GitHub commit index reports the exact demanded SHA in this public fork; remediation verifier must re-verify exact commit"
+        },
+        {
+          "clone_url": "https://git.entrouvert.org/entrouvert/lasso.git",
+          "provenance": "project_current_git_path_candidate",
+          "discovery_basis": "current Entr'ouvert Git path candidate; exact commit verification required"
+        },
+        {
+          "clone_url": "http://dev.entrouvert.org/git/lasso.git",
+          "provenance": "project_documented_git_candidate",
+          "discovery_basis": "Entr'ouvert Lasso download documentation publishes this Git clone endpoint; exact commit verification required"
+        },
+        {
+          "transport": "software_heritage_git_bare",
+          "swhid": "swh:1:rev:ea7e5efe9741e1b1787a58af16cb15b40c23be5a",
+          "provenance": "software_heritage_archival_candidate",
+          "discovery_basis": "exact Git revision is present in Software Heritage; archival transport only and exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.exim.org/exim",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/Exim/exim.git",
+          "provenance": "project_public_repository_candidate",
+          "discovery_basis": "Exim public project repository candidate; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.fedorahosted.org/augeas",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/hercules-team/augeas.git",
+          "provenance": "retired_host_migration_candidate",
+          "discovery_basis": "FedoraHosted is retired; current Augeas public repository candidate; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.fedorahosted.org/libreport",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/abrt/libreport.git",
+          "provenance": "retired_host_migration_candidate",
+          "discovery_basis": "FedoraHosted is retired; current libreport public repository candidate; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.ghostscript.com/ghostpdl",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/ArtifexSoftware/ghostpdl.git",
+          "provenance": "project_public_repository_candidate",
+          "discovery_basis": "Artifex maintains public GhostPDL repository; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.ghostscript.com/mujs",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/ccxvii/mujs.git",
+          "provenance": "project_public_repository_candidate",
+          "discovery_basis": "MuJS public repository candidate; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.ghostscript.com/mupdf",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/ArtifexSoftware/mupdf.git",
+          "provenance": "project_public_mirror_candidate",
+          "discovery_basis": "Artifex public MuPDF mirror; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.ghostscript.com/user/chrisl/ghostpdl",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/ArtifexSoftware/ghostpdl.git",
+          "provenance": "project_public_repository_candidate",
+          "discovery_basis": "historical user branch may have merged commit in project repository; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.gnome.org/cgit/network-manager-applet",
+      "candidates": [
+        {
+          "clone_url": "https://gitlab.gnome.org/GNOME/network-manager-applet.git",
+          "provenance": "retired_host_migration_candidate",
+          "discovery_basis": "GNOME repository migration with cgit path removed from project path; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.haproxy.org/haproxy",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/haproxy/haproxy.git",
+          "provenance": "project_public_mirror_candidate",
+          "discovery_basis": "current endpoint rejected unadvertised exact commits; project mirror may retain them; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.nlnetlabs.nl/ldns",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/NLnetLabs/ldns.git",
+          "provenance": "project_public_repository_candidate",
+          "discovery_basis": "NLnet Labs public repository candidate; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.openssl.org/openssl",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/openssl/openssl.git",
+          "provenance": "project_public_repository_candidate",
+          "discovery_basis": "OpenSSL public project repository; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.qemu-project.org/qemu",
+      "candidates": [
+        {
+          "clone_url": "https://gitlab.com/qemu-project/qemu.git",
+          "provenance": "project_host_migration_candidate",
+          "discovery_basis": "QEMU public GitLab repository candidate; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.qemu.org/qemu",
+      "candidates": [
+        {
+          "clone_url": "https://gitlab.com/qemu-project/qemu.git",
+          "provenance": "project_host_migration_candidate",
+          "discovery_basis": "legacy qemu.org endpoint redirects toward GitLab but old query URL is not cloneable; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.samba.org/samba",
+      "candidates": [
+        {
+          "clone_url": "https://gitlab.com/samba-team/samba.git",
+          "provenance": "project_official_mirror_candidate",
+          "discovery_basis": "Samba identifies GitLab as official mirror; exact commit verification required"
+        },
+        {
+          "clone_url": "https://github.com/samba-team/samba.git",
+          "provenance": "project_public_mirror_candidate",
+          "discovery_basis": "Samba GitHub mirror candidate; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.savannah.gnu.org/quagga",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/Quagga/quagga.git",
+          "provenance": "project_public_tracking_mirror_candidate",
+          "discovery_basis": "Quagga GitHub tracking repository points to Savannah master; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.savannah.nongnu.org/cgit/icoutils",
+      "candidates": [
+        {
+          "clone_url": "https://git.savannah.nongnu.org/git/icoutils.git",
+          "provenance": "project_host_path_correction_candidate",
+          "discovery_basis": "normalized context retained cgit UI path; Savannah clone endpoint uses /git/icoutils.git; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.tuxfamily.org/gitroot/chrony/chrony",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/mlichvar/chrony.git",
+          "provenance": "existing_shared_registry_project_candidate",
+          "discovery_basis": "same Chrony project locator is already curated for another historical repository context; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.xiph.org/flac",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/xiph/flac.git",
+          "provenance": "project_public_repository_candidate",
+          "discovery_basis": "Xiph FLAC public repository candidate; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.xiph.org/vorbis",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/xiph/vorbis.git",
+          "provenance": "project_public_repository_candidate",
+          "discovery_basis": "Xiph Vorbis public repository candidate; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "github.com/paulej/aescrypt",
+      "candidates": [
+        {
+          "transport": "software_heritage_git_bare",
+          "swhid": "swh:1:rev:68761851b595e96c68c3f46bfc21167e72c6a22c",
+          "provenance": "software_heritage_archival_candidate",
+          "discovery_basis": "historical GitHub commit is cited externally but is no longer present in current advertised repository history; exact Git revision is present in Software Heritage"
+        }
+      ]
+    },
+    {
+      "repository_context": "gitweb.freedesktop.org/dbus/dbus",
+      "candidates": [
+        {
+          "clone_url": "https://gitlab.freedesktop.org/dbus/dbus.git",
+          "provenance": "retired_host_migration_candidate",
+          "discovery_basis": "freedesktop Git hosting migrated from gitweb to GitLab; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "gitweb.freedesktop.org/xorg/xserver",
+      "candidates": [
+        {
+          "clone_url": "https://gitlab.freedesktop.org/xorg/xserver.git",
+          "provenance": "retired_host_migration_candidate",
+          "discovery_basis": "freedesktop Git hosting migrated from gitweb to GitLab; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "gitweb.samba.org/samba",
+      "candidates": [
+        {
+          "clone_url": "https://gitlab.com/samba-team/samba.git",
+          "provenance": "project_official_mirror_candidate",
+          "discovery_basis": "Samba identifies GitLab as official mirror; exact commit verification required"
+        },
+        {
+          "clone_url": "https://github.com/samba-team/samba.git",
+          "provenance": "project_public_mirror_candidate",
+          "discovery_basis": "Samba GitHub mirror candidate; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "gitweb.torproject.org/chrisd/polipo",
+      "candidates": [
+        {
+          "transport": "git",
+          "clone_url": "https://github.com/jech/polipo.git",
+          "provenance": "historical_branch_mirror_candidate",
+          "discovery_basis": "archived Polipo repository retains exact commit on polipo-chrisd branch; exact commit verification required",
+          "fetch_ref": "refs/heads/polipo-chrisd",
+          "history_depth": 2048
+        }
+      ]
+    },
+    {
+      "repository_context": "gitweb.torproject.org/tor",
+      "candidates": [
+        {
+          "clone_url": "https://gitlab.torproject.org/tpo/core/tor.git",
+          "provenance": "retired_host_migration_candidate",
+          "discovery_basis": "legacy Tor gitweb endpoint redirects to Tor GitLab; exact commit verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "wwwhub.com/vim/vim",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/vim/vim.git",
+          "provenance": "project_public_repository_candidate",
+          "discovery_basis": "Vim public repository candidate; exact commit verification required"
+        }
+      ]
+    }
+  ]
+}

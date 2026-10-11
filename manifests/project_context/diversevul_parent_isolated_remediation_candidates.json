@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "version": 1,
+  "name": "diversevul_git_remediation_candidates",
+  "contract": {
+    "semantic_authority": false,
+    "access_locators_only": true,
+    "exact_commit_verification_required": true,
+    "entry_order_is_not_semantic": true,
+    "candidate_order_is_priority": true,
+    "public_repository_mirror_registry_is_not_modified_by_verification": true
+  },
+  "entries": [
+    {
+      "repository_context": "git.clamav.net/clamav-devel",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/Cisco-Talos/clamav.git",
+          "provenance": "project_current_repository_candidate",
+          "discovery_basis": "ClamAV current public project repository; exact parent revision verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.haproxy.org/haproxy",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/haproxy/haproxy.git",
+          "provenance": "project_public_mirror_candidate",
+          "discovery_basis": "HAProxy GitHub repository identifies itself as mirror of git.haproxy.org; exact parent revision verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.kernel.dk/qemu",
+      "candidates": [
+        {
+          "clone_url": "https://gitlab.com/qemu-project/qemu.git",
+          "provenance": "project_current_repository_candidate",
+          "discovery_basis": "QEMU project documents GitLab qemu-project/qemu as current Git repository; exact parent revision verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.kernel.org/linux/kernel/git/torvalds/linux",
+      "candidates": [
+        {
+          "clone_url": "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git",
+          "provenance": "project_repository_candidate",
+          "discovery_basis": "same Linux repository locator already used by the frozen event plan; isolated partial fetch avoids polluted shallow-store negotiation"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.postgresql.org/pgbouncer",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/pgbouncer/pgbouncer.git",
+          "provenance": "project_current_repository_candidate",
+          "discovery_basis": "PgBouncer current public project repository; exact parent revision verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "git.quassel-irc.org/quassel",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/quassel/quassel.git",
+          "provenance": "project_current_repository_candidate",
+          "discovery_basis": "Quassel project documents GitHub as its main repository; exact parent revision verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "github.com/newsoft/libvncserver",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/LibVNC/libvncserver.git",
+          "provenance": "project_current_repository_candidate",
+          "discovery_basis": "LibVNCServer current public project repository; exact parent revision verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "github.com/torvalds/linux",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/torvalds/linux.git",
+          "provenance": "project_repository_candidate",
+          "discovery_basis": "same Linux GitHub repository locator already used by the frozen event plan; isolated partial fetch avoids polluted shallow-store negotiation"
+        }
+      ]
+    },
+    {
+      "repository_context": "gitweb.samba.org/rsync",
+      "candidates": [
+        {
+          "clone_url": "https://github.com/RsyncProject/rsync.git",
+          "provenance": "project_current_repository_candidate",
+          "discovery_basis": "Rsync project states its Git repository is hosted on GitHub and Samba; exact parent revision verification required"
+        }
+      ]
+    },
+    {
+      "repository_context": "gitweb.torproject.org/tor",
+      "candidates": [
+        {
+          "clone_url": "https://gitlab.torproject.org/tpo/core/tor.git",
+          "provenance": "project_current_repository_candidate",
+          "discovery_basis": "Tor core current GitLab repository; exact parent revision verification required"
+        }
+      ]
+    }
+  ]
+}

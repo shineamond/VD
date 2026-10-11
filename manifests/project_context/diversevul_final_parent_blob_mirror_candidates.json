@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "purpose": "Candidate access locators only; exact historical parent commit and blob SHA must be verified before import",
+  "repositories": {
+    "git.gnome.org/gdk-pixbuf": [
+      "https://github.com/GNOME/gdk-pixbuf.git",
+      "https://gitlab.gnome.org/GNOME/gdk-pixbuf.git"
+    ],
+    "git.gnome.org/libgxps": [
+      "https://github.com/GNOME/libgxps.git",
+      "https://gitlab.gnome.org/GNOME/libgxps.git"
+    ],
+    "git.gnome.org/cgit/gimp": [
+      "https://github.com/GNOME/gimp.git",
+      "https://gitlab.gnome.org/GNOME/gimp.git"
+    ],
+    "git.gnome.org/gegl": [
+      "https://github.com/GNOME/gegl.git",
+      "https://gitlab.gnome.org/GNOME/gegl.git"
+    ],
+    "git.gnome.org/libxslt": [
+      "https://github.com/GNOME/libxslt.git",
+      "https://gitlab.gnome.org/GNOME/libxslt.git"
+    ],
+    "gitlab.gnome.org/GNOME/libxslt": [
+      "https://github.com/GNOME/libxslt.git",
+      "https://gitlab.gnome.org/GNOME/libxslt.git"
+    ],
+    "gitlab.gnome.org/GNOME/evolution-data-server": [
+      "https://github.com/GNOME/evolution-data-server.git",
+      "https://gitlab.gnome.org/GNOME/evolution-data-server.git"
+    ],
+    "gitlab.gnome.org/GNOME/glib": [
+      "https://github.com/GNOME/glib.git",
+      "https://gitlab.gnome.org/GNOME/glib.git"
+    ],
+    "git.gnupg.org/gnupg": [
+      "https://github.com/gpg/gnupg.git"
+    ],
+    "git.samba.org/cifs-utils": [
+      "https://github.com/piastry/cifs-utils.git"
+    ],
+    "gitlab.freedesktop.org/spice/spice-common": [
+      "https://gitlab.freedesktop.org/spice/spice-common.git"
+    ],
+    "gitlab.freedesktop.org/virgl/virglrenderer": [
+      "https://gitlab.freedesktop.org/virgl/virglrenderer.git"
+    ],
+    "gitlab.freedesktop.org/slirp/libslirp": [
+      "https://gitlab.freedesktop.org/slirp/libslirp.git"
+    ],
+    "gitlab.freedesktop.org/spice/spice": [
+      "https://gitlab.freedesktop.org/spice/spice.git"
+    ],
+    "gitlab.freedesktop.org/xorg/lib/libx11": [
+      "https://gitlab.freedesktop.org/xorg/lib/libx11.git"
+    ]
+  }
+}

@@ -1,0 +1,623 @@
+{
+  "schema_version": 1,
+  "version": 1,
+  "name": "public_repository_mirrors",
+  "contract": {
+    "semantic_authority": false,
+    "access_locators_only": true,
+    "provenance": "curated_external_mapping",
+    "entry_order_is_candidate_priority": true,
+    "clone_url_order_is_candidate_priority": true
+  },
+  "entries": [
+    {
+      "repository_context": "git.savannah.gnu.org/freetype/freetype2",
+      "clone_urls": [
+        "https://github.com/freetype/freetype.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.savannah.gnu.org/wget",
+      "clone_urls": [
+        "https://github.com/gitGNU/gnu_wget.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.sv.gnu.org/m4",
+      "clone_urls": [
+        "https://git.savannah.gnu.org/git/m4.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.savannah.gnu.org/lwip",
+      "clone_urls": [
+        "https://git.savannah.nongnu.org/git/lwip.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.savannah.gnu.org/icoutils",
+      "clone_urls": [
+        "https://git.savannah.gnu.org/git/icoutils.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.samba.org/ctdb",
+      "clone_urls": [
+        "https://git.samba.org/ctdb.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.enlightenment.org/core/enlightenment",
+      "clone_urls": [
+        "https://github.com/Enlightenment/enlightenment.git",
+        "https://git.enlightenment.org/enlightenment/enlightenment.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.savannah.gnu.org/tar",
+      "clone_urls": [
+        "https://repo.or.cz/tar.mirror.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.savannah.gnu.org/grep",
+      "clone_urls": [
+        "https://github.com/Distrotech/grep.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.sv.gnu.org/cgit/grep",
+      "clone_urls": [
+        "https://github.com/Distrotech/grep.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.savannah.gnu.org/patch",
+      "clone_urls": [
+        "https://github.com/mirror/patch.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.busybox.net/busybox",
+      "clone_urls": [
+        "https://github.com/vda-linux/busybox_mirror.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "gitorious.org/gnutls/gnutls",
+      "clone_urls": [
+        "https://gitlab.com/gnutls/gnutls.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.fedorahosted.org/linux-pam",
+      "clone_urls": [
+        "https://github.com/linux-pam/linux-pam.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.fedorahosted.org/sssd",
+      "clone_urls": [
+        "https://github.com/SSSD/sssd.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.fedorahosted.org/freeipa",
+      "clone_urls": [
+        "https://github.com/freeipa/freeipa.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.fedorahosted.org/cronie",
+      "clone_urls": [
+        "https://github.com/cronie-crond/cronie.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "anongit.mindrot.org/openssh",
+      "clone_urls": [
+        "https://github.com/openssh/openssh-portable.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.enlightenment.org/legacy/imlib2",
+      "clone_urls": [
+        "https://github.com/kkoudev/imlib2.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.claws-mail.org/claws",
+      "clone_urls": [
+        "https://github.com/Tux/claws-mail.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.php.net/php-src",
+      "clone_urls": [
+        "https://github.com/php/php-src.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "github.com/freedesktop/poppler",
+      "clone_urls": [
+        "https://gitlab.freedesktop.org/poppler/poppler.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "gitweb.freedesktop.org/poppler/poppler",
+      "clone_urls": [
+        "https://gitlab.freedesktop.org/poppler/poppler.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "github.com/freedesktop/xorg-xserver",
+      "clone_urls": [
+        "https://gitlab.freedesktop.org/xorg/xserver.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "github.com/freedesktop/spice-vd_agent",
+      "clone_urls": [
+        "https://gitlab.freedesktop.org/spice/linux/vd_agent.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "cgit.freedesktop.org/harfbuzz",
+      "clone_urls": [
+        "https://github.com/harfbuzz/harfbuzz.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "github.com/behdad/harfbuzz",
+      "clone_urls": [
+        "https://github.com/harfbuzz/harfbuzz.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "github.com/tomhughes/libdwarf",
+      "clone_urls": [
+        "https://github.com/davea42/libdwarf-code.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "github.com/sroracle/abuild",
+      "clone_urls": [
+        "https://github.com/alpinelinux/abuild.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.altlinux.org/pam",
+      "clone_urls": [
+        "https://git.altlinux.org/people/ldv/packages/pam.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "github.com/pjps/ndjbdns",
+      "clone_urls": [
+        "https://github.com/samboy/ndjbdns.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.0pointer.de/avahi",
+      "clone_urls": [
+        "https://github.com/avahi/avahi.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.pengutronix.de/cgit/barebox",
+      "clone_urls": [
+        "https://github.com/barebox/barebox.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.savannah.gnu.org/freetype/freetype2-demos",
+      "clone_urls": [
+        "https://gitlab.freedesktop.org/freetype/freetype-demos.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.savannah.gnu.org/gpsd",
+      "clone_urls": [
+        "https://gitlab.com/gpsd/gpsd.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.savannah.gnu.org/gzip",
+      "clone_urls": [
+        "https://github.com/Distrotech/gzip.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.savannah.gnu.org/grub",
+      "clone_urls": [
+        "https://github.com/erofs/grub-erofs.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.strongswan.org/strongswan",
+      "clone_urls": [
+        "https://github.com/strongswan/strongswan.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.tartarus.org/simon/putty",
+      "clone_urls": [
+        "https://github.com/github/putty.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "bitbucket.org/naviserver/naviserver",
+      "clone_urls": [
+        "https://github.com/naviserver-project/naviserver.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "bitbucket.org/libgd/gd-libgd",
+      "clone_urls": [
+        "https://github.com/libgd/libgd.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.openafs.org/openafs",
+      "clone_urls": [
+        "https://github.com/openafs/openafs.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.infradead.org/users/dwmw2/openconnect",
+      "clone_urls": [
+        "https://github.com/openconnect/openconnect.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.musl-libc.org/cgit/musl",
+      "clone_urls": [
+        "https://github.com/hadean-mirrors/musl.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.wpitchoune.net/psensor",
+      "clone_urls": [
+        "https://github.com/chinf/psensor.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.shibboleth.net/cpp-opensaml",
+      "clone_urls": [
+        "https://codeberg.org/Shibboleth/cpp-opensaml.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.shibboleth.net/cpp-sp",
+      "clone_urls": [
+        "https://codeberg.org/Shibboleth/cpp-sp.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "cgit.freedesktop.org/pixman",
+      "clone_urls": [
+        "https://gitlab.freedesktop.org/pixman/pixman.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "cgit.freedesktop.org/drm/drm-misc",
+      "clone_urls": [
+        "https://gitlab.freedesktop.org/drm/misc/kernel.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.tuxfamily.org/chrony/chrony",
+      "clone_urls": [
+        "https://github.com/mlichvar/chrony.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.infradead.org/users/tgr/libnl",
+      "clone_urls": [
+        "https://github.com/thom311/libnl.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.linuxtv.org/media_tree",
+      "clone_urls": [
+        "https://github.com/torvalds/linux.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.linuxtv.org/cgit.cgi/media_tree",
+      "clone_urls": [
+        "https://github.com/torvalds/linux.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.savannah.gnu.org/bash",
+      "clone_urls": [
+        "https://github.com/mirror/bash.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "github.com/bminor/bash",
+      "clone_urls": [
+        "https://github.com/mirror/bash.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "github.com/bminor/binutils-gdb",
+      "clone_urls": [
+        "https://sourceware.org/git/binutils-gdb.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "cgit.freedesktop.org/harfbuzz.old",
+      "clone_urls": [
+        "https://github.com/harfbuzz/harfbuzz-old.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.kernel.org/linux/kernel/git/chris/linux-2.6",
+      "clone_urls": [
+        "https://github.com/torvalds/linux.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.savannah.gnu.org/gnash",
+      "clone_urls": [
+        "https://github.com/strk/gnash.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.savannah.gnu.org/guile",
+      "clone_urls": [
+        "https://codeberg.org/guile/guile.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.netfilter.org/iptables",
+      "clone_urls": [
+        "https://git.netfilter.org/iptables"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.savannah.nongnu.org/cgit/exosip",
+      "clone_urls": [
+        "https://github.com/Distrotech/libeXosip2.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.postgresql.org/postgresql",
+      "clone_urls": [
+        "https://github.com/postgres/postgres.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.lxde.org/lxde/pcmanfm",
+      "clone_urls": [
+        "https://github.com/lxde/pcmanfm.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.lxde.org/lxde/lxterminal",
+      "clone_urls": [
+        "https://github.com/lxde/lxterminal.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.lxde.org/lxde/menu-cache",
+      "clone_urls": [
+        "https://github.com/lxde/menu-cache.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.savannah.gnu.org/cpio",
+      "clone_urls": [
+        "https://github.com/sshedi/cpio.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.ghostscript.com/jbig2dec",
+      "clone_urls": [
+        "https://github.com/ArtifexSoftware/jbig2dec.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.savannah.gnu.org/screen",
+      "clone_urls": [
+        "https://github.com/jfjhh/screen.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "gitorious.org/libxslt/libxslt",
+      "clone_urls": [
+        "https://github.com/GNOME/libxslt.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "git.savannah.gnu.org/libtool",
+      "clone_urls": [
+        "https://github.com/autotools-mirror/libtool.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "cgit.freedesktop.org/exempi",
+      "clone_urls": [
+        "https://gitlab.freedesktop.org/libopenraw/exempi.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "cgit.freedesktop.org/accountsservice",
+      "clone_urls": [
+        "https://gitlab.freedesktop.org/accountsservice/accountsservice.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "cgit.kde.org/plasma-workspace",
+      "clone_urls": [
+        "https://invent.kde.org/plasma/plasma-workspace.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "cgit.kde.org/ark",
+      "clone_urls": [
+        "https://invent.kde.org/utilities/ark.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    },
+    {
+      "repository_context": "cgit.kde.org/smb4k",
+      "clone_urls": [
+        "https://invent.kde.org/network/smb4k.git"
+      ],
+      "provenance": "curated_external_mapping",
+      "reason": "alternate_public_access_locator"
+    }
+  ]
+}
