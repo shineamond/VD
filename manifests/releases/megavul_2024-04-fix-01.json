@@ -1,0 +1,430 @@
+{
+  "cross_file_cve_coverage": {
+    "distinct_flattened_cves": 8476,
+    "distinct_nested_cves": 8476,
+    "only_flattened": 0,
+    "only_nested": 0
+  },
+  "dataset": "megavul",
+  "eligibility": {
+    "graph_hard_validated": false,
+    "pairs_verified": false,
+    "status": "audit_only_not_decontaminated",
+    "training_authorized": false,
+    "unresolved_function_issues": 7540,
+    "unresolved_nested_issues": 64
+  },
+  "files": {
+    "c_cpp/cve_with_graph_abstract_commit.json": {
+      "fields": {
+        "commits": {
+          "null_rows": 0,
+          "present_rows": 8476,
+          "types": [
+            "array"
+          ]
+        },
+        "cve_id": {
+          "null_rows": 0,
+          "present_rows": 8476,
+          "types": [
+            "string"
+          ]
+        },
+        "cvss_base_score": {
+          "null_rows": 1,
+          "present_rows": 8476,
+          "types": [
+            "null",
+            "number"
+          ]
+        },
+        "cvss_base_severity": {
+          "null_rows": 1,
+          "present_rows": 8476,
+          "types": [
+            "null",
+            "string"
+          ]
+        },
+        "cvss_is_v3": {
+          "null_rows": 1,
+          "present_rows": 8476,
+          "types": [
+            "boolean",
+            "null"
+          ]
+        },
+        "cvss_vector": {
+          "null_rows": 1,
+          "present_rows": 8476,
+          "types": [
+            "null",
+            "string"
+          ]
+        },
+        "cwe_ids": {
+          "null_rows": 0,
+          "present_rows": 8476,
+          "types": [
+            "array"
+          ]
+        },
+        "description": {
+          "null_rows": 0,
+          "present_rows": 8476,
+          "types": [
+            "string"
+          ]
+        },
+        "last_modify_date": {
+          "null_rows": 0,
+          "present_rows": 8476,
+          "types": [
+            "string"
+          ]
+        },
+        "publish_date": {
+          "null_rows": 0,
+          "present_rows": 8476,
+          "types": [
+            "string"
+          ]
+        }
+      },
+      "issue_cve_ordinals": {
+        "invalid_commit_hash": [
+          113,
+          381,
+          513,
+          657,
+          684,
+          690,
+          876,
+          890
+        ]
+      },
+      "nested_counts": {
+        "commits": 9288,
+        "files": 11900,
+        "non_vulnerable_functions": 335898,
+        "vulnerable_functions": 17975
+      },
+      "nested_file_language_counts": {
+        "c": 9511,
+        "cpp": 2389
+      },
+      "provenance_issue_counts": {
+        "invalid_commit_hash": 64
+      },
+      "role": "cve_commit_file_function_provenance",
+      "rows": 8476,
+      "sha256": "38a3bd397f224a8a8f5dfb4baf768add5bb0287b31bfe5e51969be78e1ee1b7d",
+      "size_bytes": 2180933420
+    },
+    "c_cpp/megavul.json": {
+      "candidate_before_after_records_unverified": 17975,
+      "fields": {
+        "abstract_func": {
+          "null_rows": 0,
+          "present_rows": 353873,
+          "types": [
+            "string"
+          ]
+        },
+        "abstract_func_before": {
+          "null_rows": 335898,
+          "present_rows": 353873,
+          "types": [
+            "null",
+            "string"
+          ]
+        },
+        "abstract_symbol_table": {
+          "null_rows": 0,
+          "present_rows": 353873,
+          "types": [
+            "object"
+          ]
+        },
+        "abstract_symbol_table_before": {
+          "null_rows": 335898,
+          "present_rows": 353873,
+          "types": [
+            "null",
+            "object"
+          ]
+        },
+        "commit_date": {
+          "null_rows": 0,
+          "present_rows": 353873,
+          "types": [
+            "integer"
+          ]
+        },
+        "commit_hash": {
+          "null_rows": 0,
+          "present_rows": 353873,
+          "types": [
+            "string"
+          ]
+        },
+        "commit_msg": {
+          "null_rows": 0,
+          "present_rows": 353873,
+          "types": [
+            "string"
+          ]
+        },
+        "cve_id": {
+          "null_rows": 0,
+          "present_rows": 353873,
+          "types": [
+            "string"
+          ]
+        },
+        "cvss_base_score": {
+          "null_rows": 95,
+          "present_rows": 353873,
+          "types": [
+            "null",
+            "number"
+          ]
+        },
+        "cvss_base_severity": {
+          "null_rows": 95,
+          "present_rows": 353873,
+          "types": [
+            "null",
+            "string"
+          ]
+        },
+        "cvss_is_v3": {
+          "null_rows": 95,
+          "present_rows": 353873,
+          "types": [
+            "boolean",
+            "null"
+          ]
+        },
+        "cvss_vector": {
+          "null_rows": 95,
+          "present_rows": 353873,
+          "types": [
+            "null",
+            "string"
+          ]
+        },
+        "cwe_ids": {
+          "null_rows": 0,
+          "present_rows": 353873,
+          "types": [
+            "array"
+          ]
+        },
+        "diff_func": {
+          "null_rows": 335898,
+          "present_rows": 353873,
+          "types": [
+            "null",
+            "string"
+          ]
+        },
+        "diff_line_info": {
+          "null_rows": 335898,
+          "present_rows": 353873,
+          "types": [
+            "null",
+            "object"
+          ]
+        },
+        "file_path": {
+          "null_rows": 0,
+          "present_rows": 353873,
+          "types": [
+            "string"
+          ]
+        },
+        "func": {
+          "null_rows": 0,
+          "present_rows": 353873,
+          "types": [
+            "string"
+          ]
+        },
+        "func_before": {
+          "null_rows": 335898,
+          "present_rows": 353873,
+          "types": [
+            "null",
+            "string"
+          ]
+        },
+        "func_graph_path": {
+          "null_rows": 44904,
+          "present_rows": 353873,
+          "types": [
+            "null",
+            "string"
+          ]
+        },
+        "func_graph_path_before": {
+          "null_rows": 338209,
+          "present_rows": 353873,
+          "types": [
+            "null",
+            "string"
+          ]
+        },
+        "func_name": {
+          "null_rows": 0,
+          "present_rows": 353873,
+          "types": [
+            "string"
+          ]
+        },
+        "git_url": {
+          "null_rows": 0,
+          "present_rows": 353873,
+          "types": [
+            "string"
+          ]
+        },
+        "is_vul": {
+          "null_rows": 0,
+          "present_rows": 353873,
+          "types": [
+            "boolean"
+          ]
+        },
+        "parameter_list": {
+          "null_rows": 0,
+          "present_rows": 353873,
+          "types": [
+            "array"
+          ]
+        },
+        "parameter_list_before": {
+          "null_rows": 335898,
+          "present_rows": 353873,
+          "types": [
+            "array",
+            "null"
+          ]
+        },
+        "parameter_list_signature": {
+          "null_rows": 0,
+          "present_rows": 353873,
+          "types": [
+            "string"
+          ]
+        },
+        "parameter_list_signature_before": {
+          "null_rows": 335898,
+          "present_rows": 353873,
+          "types": [
+            "null",
+            "string"
+          ]
+        },
+        "parent_commit_hash": {
+          "null_rows": 0,
+          "present_rows": 353873,
+          "types": [
+            "string"
+          ]
+        },
+        "publish_date": {
+          "null_rows": 0,
+          "present_rows": 353873,
+          "types": [
+            "string"
+          ]
+        },
+        "repo_name": {
+          "null_rows": 0,
+          "present_rows": 353873,
+          "types": [
+            "string"
+          ]
+        },
+        "return_type": {
+          "null_rows": 0,
+          "present_rows": 353873,
+          "types": [
+            "string"
+          ]
+        },
+        "return_type_before": {
+          "null_rows": 335898,
+          "present_rows": 353873,
+          "types": [
+            "null",
+            "string"
+          ]
+        }
+      },
+      "identity_issue_counts": {
+        "invalid_commit_hash": 2606,
+        "repeated_source_identity": 4934
+      },
+      "issue_sample_ordinals": {
+        "invalid_commit_hash": [
+          3199,
+          11797,
+          11798,
+          11799,
+          14772,
+          14773,
+          14774,
+          14775
+        ],
+        "repeated_source_identity": [
+          516,
+          536,
+          539,
+          542,
+          555,
+          556,
+          558,
+          562
+        ]
+      },
+      "label_counts": {
+        "non_vulnerable": 335898,
+        "vulnerable": 17975
+      },
+      "language_from_extension_counts": {
+        "ambiguous_or_unknown_extension": 10734,
+        "c_from_extension": 275454,
+        "cpp_from_extension": 67685
+      },
+      "language_label_from_extension_counts": {
+        "ambiguous_or_unknown_extension/non_vulnerable": 10289,
+        "ambiguous_or_unknown_extension/vulnerable": 445,
+        "c_from_extension/non_vulnerable": 261326,
+        "c_from_extension/vulnerable": 14128,
+        "cpp_from_extension/non_vulnerable": 64283,
+        "cpp_from_extension/vulnerable": 3402
+      },
+      "role": "flattened_function_records",
+      "rows": 353873,
+      "sha256": "eabe8d3325be358d7a93327e3ae4f001725517a0067c4d80198f89904177419f",
+      "size_bytes": 2668796982
+    }
+  },
+  "function_rows_total": 353873,
+  "generator": {
+    "behavior_version": 1,
+    "path": "pipeline/adapter/megavul_release.py"
+  },
+  "language_subset": "C/C++",
+  "manifest_type": "raw_release",
+  "onedrive_share_url": "https://1drv.ms/f/s!AtzrzuojQf5sgeISZ9zN_4owVnUn9g",
+  "release": "2024-04-fix-01",
+  "release_evidence": "The official fix-01 release links to this shared OneDrive folder; the upstream path is 2024-04/c_cpp. No publisher SHA-256 was available. Pinned checksums describe the acquired local bytes, not independent upstream checksum attestation.",
+  "schema_version": 2,
+  "source_descriptor_sha256": "5a3dcfc70888f7cfe0c98dab85d71645f38482054caf482a4d2cfa812cc68f16",
+  "source_release_url": "https://github.com/Icyrockton/MegaVul/releases/tag/2024-04-fix-01",
+  "source_repository": "https://github.com/Icyrockton/MegaVul"
+}
