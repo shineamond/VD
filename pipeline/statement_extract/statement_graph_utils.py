@@ -71,6 +71,17 @@ def read_dot(path: Path):
     return nodes, edges
 
 
+def split_physical_source_lines(text: str) -> list[str]:
+    """Split source using LF only, matching Joern physical line numbering.
+
+    Python str.splitlines() also treats form-feed, vertical-tab, NEL, and other
+    Unicode separators as line boundaries. C/C++ source coordinates emitted by
+    Joern advance on LF, so using splitlines() silently drifts coordinates for
+    files containing form-feed separators.
+    """
+    return text.split("\n")
+
+
 def read_ast_spans(path: Path) -> dict[str, dict[str, object]]:
     rows = {}
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -111,7 +122,7 @@ def recover_statement_span(node_id, ast_nodes, ast_spans, children,
 
 def parse_case_labels(source_path: Path, start: int, end: int):
     labels = []
-    lines = source_path.read_text(encoding="utf-8").splitlines()
+    lines = split_physical_source_lines(source_path.read_text(encoding="utf-8"))
     for line_no in range(start, min(end, len(lines)) + 1):
         text = lines[line_no - 1]
         match = CASE_RE.match(text)

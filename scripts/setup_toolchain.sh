@@ -10,7 +10,8 @@ INSTALL_JAVA="${INSTALL_JAVA:-1}"
 WRITE_CONFIG="${WRITE_CONFIG:-1}"
 WRITE_INSTALL_MANIFEST="${WRITE_INSTALL_MANIFEST:-1}"
 INSTALL_MANIFEST_OUT="${INSTALL_MANIFEST_OUT:-${ROOT}/artifacts/toolchain_install.json}"
-RUN_TESTS="${RUN_TESTS:-1}"
+# Joern and Statement qualification is available via make qualification; opt in with RUN_TESTS=1.
+RUN_TESTS="${RUN_TESTS:-0}"
 JOERN_PARSE_JVM_ARGS="${JOERN_PARSE_JVM_ARGS:--J-Xmx12G}"
 JOERN_SCRIPT_JVM_ARGS="${JOERN_SCRIPT_JVM_ARGS:--J-Xmx12G}"
 
@@ -182,8 +183,8 @@ main() {
     log "Skipping install manifest because WRITE_INSTALL_MANIFEST=0"
   fi
   if [[ "$RUN_TESTS" == "1" ]]; then
-    log "Running qualification suite"
-    (cd "$ROOT" && make all)
+    log "Running Joern and Statement qualification (RUN_TESTS=1)"
+    (cd "$ROOT" && make qualification)
   else
     log "Skipping qualification tests because RUN_TESTS=${RUN_TESTS}"
   fi

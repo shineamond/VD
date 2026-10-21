@@ -9,17 +9,26 @@ from pathlib import Path
 
 try:
     from pipeline.statement_extract.statement_graph_utils import (
-        case_for_line, parse_case_labels, read_ast_spans, read_dot, recover_statement_span,
+        case_for_line, parse_case_labels, read_ast_spans, read_dot, recover_statement_span, split_physical_source_lines,
     )
 except ModuleNotFoundError:
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from pipeline.statement_extract.statement_graph_utils import (
-        case_for_line, parse_case_labels, read_ast_spans, read_dot, recover_statement_span,
+        case_for_line, parse_case_labels, read_ast_spans, read_dot, recover_statement_span, split_physical_source_lines,
     )
 
 ABRUPT_TYPES = {"BREAK", "CONTINUE", "GOTO"}
 STRUCTURED_CONTROL_TYPES = {"IF", "WHILE", "FOR", "DO", "SWITCH"}
+
+
+def infer_control_type(code: str, raw_type: object = None) -> str:
+    raw = str(raw_type or "").strip().upper()
+    if raw:
+        return raw
+    text = str(code or "").lstrip()
+    match = re.match(r"(?i)(if|while|for|do|switch|break|continue|goto)\b", text)
+    return match.group(1).upper() if match else ""
 
 
 def build_ast(ast_edges):
@@ -224,10 +233,55 @@ def enclosing_source_call(node_id, parent, ast_nodes, ast_spans):
 
 
 def source_local(raw):
-    return (
-        raw.get("label") == "LOCAL"
-        and not str(raw.get("code") or "").lstrip().startswith("<unknown>")
-    )
+    code = str(raw.get("code") or "").lstrip()
+    return raw.get("label") == "LOCAL" and bool(code) and not code.startswith("<")
+
+
+def source_block_macro_call(node_id, ast_nodes, ast_spans, lines):
+    """Return a source-level macro/call head immediately followed by a block.
+
+    Joern represents constructs such as ``MRB_TRY(&jmp) { ... }`` and
+    ``CASE(OP_RETURN) { ... }`` as a CALL plus a sibling/adjacent BLOCK. They
+    are not semicolon-terminated expression statements. Feeding their source
+    line to ``source_statement`` would consume the entire block (often most of
+    a method), creating a coarse duplicate node.
+    """
+    raw = ast_spans.get(node_id, {})
+    semantic_label = raw.get("label") or ast_nodes.get(node_id, {}).get("label")
+    if semantic_label != "CALL":
+        return None
+    name = str(raw.get("name") or "")
+    if not name or name.startswith("<"):
+        return None
+    line_start = raw.get("line_start") or ast_nodes.get(node_id, {}).get("line")
+    if not isinstance(line_start, int) or not (1 <= line_start <= len(lines)):
+        return None
+    code = authoritative_ast_code(node_id, ast_nodes, ast_spans).strip()
+    if not code:
+        return None
+    source = lines[line_start - 1].strip()
+    if not source.startswith(code):
+        return None
+    remainder = source[len(code):].lstrip()
+    if remainder.startswith("{"):
+        return code
+    for next_index in range(line_start, min(line_start + 3, len(lines))):
+        next_line = lines[next_index].strip()
+        if not next_line:
+            continue
+        return code if next_line.startswith("{") else None
+    return None
+
+
+def is_case_label_cfg_fragment(node_id, ast_nodes, ast_spans, line_case_labels):
+    raw = ast_spans.get(node_id, {})
+    line = raw.get("line_start") or ast_nodes.get(node_id, {}).get("line")
+    if not isinstance(line, int):
+        return False
+    code = authoritative_ast_code(node_id, ast_nodes, ast_spans).strip()
+    if not code:
+        return False
+    return code in line_case_labels.get(line, set())
 
 
 def has_ancestor_label(node_id, label, parent, ast_nodes):
@@ -280,6 +334,22 @@ def for_clause_roots(control_id, children, ast_nodes, ast_spans, cfg_ids):
     return result
 
 
+def raw_node_sort_key(raw_id, ast_nodes, ast_spans):
+    raw = ast_spans.get(raw_id, {})
+    node = ast_nodes.get(raw_id, {})
+    line = raw.get("line_start")
+    order = raw.get("order")
+    return (
+        line if isinstance(line, int) else (
+            node.get("line") if isinstance(node.get("line"), int) else 10**9
+        ),
+        order if isinstance(order, int) else 10**9,
+        str(raw.get("label") or node.get("label") or ""),
+        str(raw.get("code") or node.get("code") or ""),
+        str(raw_id),
+    )
+
+
 def collect_descendants(root: str, children):
     result = {root}
     stack = list(children.get(root, []))
@@ -325,10 +395,11 @@ def lexical_scope_depth(node_id, parent, children, ast_nodes):
 
 def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, source_path):
     parent, children = build_ast(ast_edges)
-    lines = source_path.read_text(encoding="utf-8").splitlines()
+    lines = split_physical_source_lines(source_path.read_text(encoding="utf-8"))
     roots: list[dict] = []
     claimed: set[str] = set()
     predicate_line_ranges: list[tuple[int, int]] = []
+    control_header_lines: set[int] = set()
 
     for node_id, node in ast_nodes.items():
         if node.get("label") != "PARAM":
@@ -357,13 +428,17 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
     for node_id, node in ast_nodes.items():
         if node.get("label") != "CONTROL_STRUCTURE":
             continue
-        control_type = str(node.get("code") or "").split(" ", 1)[0].upper()
-        raw_type = str(ast_spans.get(node_id, {}).get("control_structure_type") or "").upper()
-        control_type = raw_type or control_type
+        control_type = infer_control_type(
+            node.get("code") or "",
+            ast_spans.get(node_id, {}).get("control_structure_type"),
+        )
         if control_type in ABRUPT_TYPES:
             continue
         if control_type not in STRUCTURED_CONTROL_TYPES:
             continue
+        control_line = ast_spans.get(node_id, {}).get("line_start") or node.get("line")
+        if isinstance(control_line, int):
+            control_header_lines.add(control_line)
         # A source-level macro invocation can expand into structured control flow.
         # Keep the direct-block CALL as the Statement-IR node instead of leaking
         # the macro implementation (for example SKIP_BLANKS -> while (...)).
@@ -422,19 +497,41 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
             claimed.update(collect_descendants(root_id, children))
             claimed.add(node_id)
 
+    line_case_labels: dict[int, set[str]] = defaultdict(set)
+    for node_id, node in ast_nodes.items():
+        raw = ast_spans.get(node_id, {})
+        semantic_label = raw.get("label") or node.get("label")
+        if semantic_label != "JUMP_TARGET":
+            continue
+        line = raw.get("line_start") or node.get("line")
+        code = str(raw.get("code") or node.get("code") or "").strip()
+        if not isinstance(line, int):
+            continue
+        match = re.match(r"^case\s+(.+?)\s*:\s*$", code, re.DOTALL)
+        if match:
+            line_case_labels[line].add(match.group(1).strip())
+        elif re.match(r"^default\s*:\s*$", code, re.DOTALL):
+            line_case_labels[line].add("default")
+
     local_lines = {
         ast_spans.get(node_id, {}).get("line_start") or node.get("line")
         for node_id, node in ast_nodes.items()
         if source_local(ast_spans.get(node_id, {}))
+        and (ast_spans.get(node_id, {}).get("line_start") or node.get("line"))
+            not in control_header_lines
     }
+    ordered_cfg_ids = sorted(
+        cfg_ids,
+        key=lambda raw_id: raw_node_sort_key(raw_id, ast_nodes, ast_spans),
+    )
     direct_cfg_by_line: dict[int, list[str]] = defaultdict(list)
-    for node_id in cfg_ids:
+    for node_id in ordered_cfg_ids:
         line = ast_spans.get(node_id, {}).get("line_start") or ast_nodes.get(node_id, {}).get("line")
         if isinstance(line, int) and source_statement_position(
             node_id, parent, ast_nodes, ast_spans
         ):
             direct_cfg_by_line[line].append(node_id)
-    for node_id in cfg_ids:
+    for node_id in ordered_cfg_ids:
         node = ast_nodes.get(node_id, {})
         label = node.get("label")
         if node_id in claimed or label in {"METHOD", "METHOD_RETURN"}:
@@ -447,6 +544,10 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
             continue
         if enclosing_source_call(node_id, parent, ast_nodes, ast_spans) is not None:
             continue
+        if is_case_label_cfg_fragment(
+            node_id, ast_nodes, ast_spans, line_case_labels
+        ):
+            continue
         line_start = ast_spans.get(node_id, {}).get("line_start") or node.get("line")
         if not isinstance(line_start, int):
             continue
@@ -454,9 +555,18 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
             start <= line_start <= end for start, end in predicate_line_ranges
         ):
             continue
+        # Source-level macro calls may open a block without a semicolon. Keep
+        # the call head as the Statement-IR node; scanning for a semicolon would
+        # otherwise swallow the whole macro block.
+        block_macro_code = source_block_macro_call(
+            node_id, ast_nodes, ast_spans, lines
+        )
+        if block_macro_code is not None:
+            code = block_macro_code
+            line_end = line_start
         # A line scan stops at the first semicolon. When several statements
         # share a line, reconstruct each one from its direct CFG root instead.
-        if line_start not in local_lines and len(direct_cfg_by_line[line_start]) > 1:
+        elif line_start not in local_lines and len(direct_cfg_by_line[line_start]) > 1:
             code = authoritative_ast_code(node_id, ast_nodes, ast_spans)
             if label != "RETURN" and code and not code.endswith(";"):
                 code += ";"
@@ -483,6 +593,7 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
             source_local(ast_spans.get(node_id, {}))
             and isinstance(line, int)
             and direct_block_child(node_id, parent, ast_nodes)
+            and line not in control_header_lines
             and line not in represented_declaration_lines
         ):
             bare_locals_by_line[line].append(node_id)
@@ -522,7 +633,25 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
         if existing is None:
             deduplicated[key] = row
             continue
-        if preference.get(row["kind"], 0) > preference.get(existing["kind"], 0):
+        row_preference = preference.get(row["kind"], 0)
+        existing_preference = preference.get(existing["kind"], 0)
+        row_tie = (
+            row.get("order") if isinstance(row.get("order"), int) else 10**9,
+            str(row["root"]),
+        )
+        existing_tie = (
+            existing.get("order")
+            if isinstance(existing.get("order"), int)
+            else 10**9,
+            str(existing["root"]),
+        )
+        if (
+            row_preference > existing_preference
+            or (
+                row_preference == existing_preference
+                and row_tie < existing_tie
+            )
+        ):
             row["aliases"].extend(existing["aliases"])
             deduplicated[key] = row
         else:
@@ -586,8 +715,16 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
                 node["declared_type"] = local.get("type_full_name") or None
         nodes.append(node)
         owner_key = row["representative"]
-        for alias_root in row.get("aliases", [root_id]):
-            for raw_id in collect_descendants(alias_root, children):
+        for alias_root in sorted(
+            row.get("aliases", [root_id]),
+            key=lambda raw_id: raw_node_sort_key(raw_id, ast_nodes, ast_spans),
+        ):
+            for raw_id in sorted(
+                collect_descendants(alias_root, children),
+                key=lambda descendant: raw_node_sort_key(
+                    descendant, ast_nodes, ast_spans
+                ),
+            ):
                 owners[raw_id] = owner_key
         owners[row["representative"]] = owner_key
         if row["control_type"] and parent.get(root_id):
@@ -820,7 +957,10 @@ def statement_variable_facts(
     definitions: set[str] = set()
 
     for statement_root in statement_roots:
-        descendants = collect_descendants(statement_root, children)
+        descendants = sorted(
+            collect_descendants(statement_root, children),
+            key=lambda raw_id: raw_node_sort_key(raw_id, ast_nodes, ast_spans),
+        )
         for raw_id in descendants:
             raw = ast_spans.get(raw_id, {})
             if raw.get("label") != "IDENTIFIER" or not raw.get("ref_id"):
@@ -1347,10 +1487,12 @@ def structural_true_target(
         ]
         if len(body_hits) == 1:
             return body_hits[0]
-        if (
-            ast_nodes.get(body_root, {}).get("label") == "BLOCK"
-            and str(ast_nodes.get(body_root, {}).get("code") or "").strip() == "<empty>"
-        ):
+        if not body_hits:
+            # Projection can legitimately remove every CFG-bearing statement
+            # inside the loop body (for example calls folded into a source
+            # statement owner). In that projected graph, the true path reaches
+            # the update directly. Require exactly one projected update target
+            # so this remains structural and fail-closed.
             update_hits = [
                 target for target in ordered
                 if by_raw.get(target, {}).get("kind") == "for_update"
