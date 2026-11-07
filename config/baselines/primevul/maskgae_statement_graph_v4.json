@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "baseline_id": "maskgae_statement_graph_v4",
+  "upstream": {
+    "repo_id": "EdisonLeeeee/MaskGAE",
+    "revision": "343ced7028681f052b7e9ea47945be7fc5166213",
+    "paper": "What's Behind the Mask: Understanding Masked Graph Modeling for Graph Autoencoders",
+    "adaptation_scope": "controlled_directed_statement_graph_function_classification_primevul"
+  },
+  "graph_input": {
+    "source_representation_artifact": {
+      "name": "source_representations",
+      "version": 1
+    },
+    "source_text_embedding_artifact": {
+      "name": "source_text_embedding_cache",
+      "version": 1
+    },
+    "retained_node_universe": "identical_to_source_representations_v1",
+    "node_features": "frozen_unixcoder_statement_text_embedding_only",
+    "node_feature_dim": 768,
+    "relation_collapse": "cfg_cdg_ddg_to_single_homogeneous_relation",
+    "directionality": "unique_original_directed_pairs",
+    "semantic_self_loop_policy": "exclude_from_reconstruction_targets",
+    "gcn_self_loop_policy": "pyg_gcnconv_add_self_loops_once",
+    "common_node_cap": 576,
+    "downstream_sample_drop_policy": "forbidden"
+  },
+  "masking": {
+    "primary": "path",
+    "root_sampling": "uniform_without_replacement_nodes",
+    "root_fraction": 0.7,
+    "walk_length": 3,
+    "walks_per_root": 1,
+    "train_corruption": "dynamic_per_epoch_per_seed",
+    "validation_corruption": "fixed_seeded_per_sample",
+    "validation_corruption_seed": 41017,
+    "directed_visible_edges": true,
+    "undirect_after_mask": false
+  },
+  "negative_sampling": {
+    "kind": "uniform_unique_directed_nonedge_with_graph_weighted_bce",
+    "negative_to_masked_positive_ratio": 1.0,
+    "cross_graph_negatives": false,
+    "self_loop_negatives": false,
+    "insufficient_unique_negative_behavior": "take_all_unique_and_weight_by_positive_count",
+    "no_legal_negative_behavior": "ssl_ineligible_no_update",
+    "negative_population": "ordered_pairs_excluding_original_directed_edges_and_self_loops"
+  },
+  "model": {
+    "encoder": "pyg_gcnconv",
+    "encoder_layers": 2,
+    "encoder_channels": 128,
+    "hidden_channels": 64,
+    "encoder_dropout": 0.8,
+    "batch_norm": true,
+    "activation": "elu",
+    "decoder_layers": 2,
+    "decoder_channels": 32,
+    "decoder_dropout": 0.2,
+    "decoder_activation": "relu",
+    "degree_decoder": true,
+    "degree_loss_alpha": 0.002,
+    "downstream_embedding": "concat_all_encoder_layers",
+    "downstream_embedding_dim": 192,
+    "graph_pooling": "global_mean",
+    "edge_decoder": "ordered_concat_asymmetric_mlp",
+    "degree_decoder_arch": "upstream_linear_dropout_relu",
+    "degree_target": "masked_directed_destination_in_degree"
+  },
+  "ssl_optimizer": {
+    "name": "adam",
+    "lr": 0.01,
+    "weight_decay": 5e-05,
+    "betas": [
+      0.9,
+      0.999
+    ],
+    "eps": 1e-08,
+    "grad_clip_norm": 1.0
+  },
+  "ssl_validation": {
+    "selection_metric": "masked_edge_reconstruction_loss",
+    "selection_direction": "min",
+    "uses_downstream_labels": false
+  },
+  "downstream_classifier": {
+    "name": "torch_linear_adam",
+    "input_dim": 192,
+    "output_dim": 1,
+    "loss": "bce_with_logits",
+    "optimizer": "adam",
+    "lr": 0.01,
+    "weight_decay": 0.001,
+    "epochs": 100,
+    "batch_size": 512,
+    "selection_split": "valid",
+    "selection_metric": "average_precision",
+    "fit_split": "train_only",
+    "encoder_frozen": true,
+    "init": "xavier_uniform"
+  },
+  "training_policy_contract": {
+    "name": "source_downstream_training_policy",
+    "version": 1
+  },
+  "environment": {
+    "python_major_minor": "3.12",
+    "numpy": "2.5.3",
+    "scipy": "1.18.1",
+    "scikit_learn": "1.9.1",
+    "torch": "2.14.0",
+    "torch_geometric": "2.8.1"
+  },
+  "budget_status": "frozen_after_gpu_benchmark",
+  "ssl_training": {
+    "budget_status": "frozen",
+    "max_optimizer_steps": 10000,
+    "validation_interval_steps": 1000,
+    "batching": {
+      "max_graphs": 32,
+      "max_nodes": 8192,
+      "max_directed_edges": 32768
+    },
+    "deterministic_algorithms": true,
+    "precision": "fp32"
+  },
+  "ssl_edge_reconstruction_eligibility": {
+    "static_rule": "has_directed_edge_and_has_legal_within_function_directed_nonedge",
+    "requires_undirected_edge": false,
+    "requires_legal_within_function_nonedge": true,
+    "dynamic_rule": "directed_path_mask_must_produce_at_least_one_positive",
+    "ineligible_ssl_behavior": "no_maskgae_ssl_update_edge_or_degree",
+    "downstream_behavior": "retain_graph_encode_pool_and_classify",
+    "cross_function_negative_fallback": false,
+    "false_negative_fallback": false,
+    "requires_directed_edge": true
+  },
+  "protocol": "PV_official_clean_v1"
+}

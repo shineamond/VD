@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "artifact": {
+    "name": "pdbert_upstream_release",
+    "version": 1
+  },
+  "repository": "ZJU-CTAG/PDBERT",
+  "revision": "00fd805addf949e7afd068b3891514f204b665e2",
+  "zenodo_record": 10140638,
+  "archive": {
+    "name": "PDBERT_data.zip",
+    "bytes": 1167605967,
+    "md5": "61ef703cf394a80f053dd736bbc6d697"
+  },
+  "model_subtree": "PDBERT_data/data/models/pdbert-base",
+  "extracted_payload_tree_sha256": "3a8337052fadfeef144e3cb04c94d975f05c8d43c2b3c4902db4cb9af18e48c9",
+  "runtime_model_tree_sha256": "c2691e1777244eaa3b62d0df4b619e2d5870d9964df828b899faab81c445d5b0",
+  "files": {
+    "README.md": {
+      "bytes": 909,
+      "crc32": "607749a1",
+      "sha256": "9ce163aec35b31439b1b8b05593992d2b42415d01294c42836fd3d65d1becb44"
+    },
+    "config.json": {
+      "bytes": 539,
+      "crc32": "5da79d62",
+      "sha256": "9439ed3facce5e6273258371da18d24f5f7977c7c550bcecfb8c3ff92a33fcd8"
+    },
+    "merges.txt": {
+      "bytes": 456318,
+      "crc32": "cf4b72c4",
+      "sha256": "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5"
+    },
+    "pytorch_model.bin": {
+      "bytes": 496292085,
+      "crc32": "544509c5",
+      "sha256": "e38e8512a5e6d7abe893fc1d171555df78b6cc2c892531781b27bc94d7dd08f8"
+    },
+    "special_tokens_map.json": {
+      "bytes": 150,
+      "crc32": "11222941",
+      "sha256": "7638f5bbbe86ef6d604ef28ad3647dc690d6d117c81c0d63e885416be8da1150"
+    },
+    "tokenizer_config.json": {
+      "bytes": 25,
+      "crc32": "f2aa9eaa",
+      "sha256": "994f46754c5bf4014f1aa92d34b1374319c3a6b3f702105cd5b742beaecd18ce"
+    },
+    "vocab.json": {
+      "bytes": 898822,
+      "crc32": "0fc4cb9e",
+      "sha256": "06b4d46c8e752d410213d9548eb27a54db70fda0319b6271fb8d59dead5e1cab"
+    }
+  },
+  "upstream_source_sha256": {
+    "downstream/configs/vul_detect/pdbert_bigvul.jsonnet": "330f9eec07d7e7964e4df72cda8794ca2bb6dc157f09a26397763b58bcde968b",
+    "downstream/comp/dataset_readers/func_vul_det_dataset_reader.py": "d4cd98cac8513c1de620a825b3ad47229917823ee8d96612a035730054ede2f6",
+    "common/modules/code_cleaner.py": "38445932ba1f17c238571c2537c2eab521e2fa1b10c44bd790f185ce4504ce29",
+    "downstream/model/vul_func_predictor.py": "d828ed997d7a2506161b47a1e0d41ed1a476d5063e61b56dbfc3eac64e9ab147",
+    "common/nn/classifier.py": "32899ddb26e92a936bc4884bd7be0d54187b78c554478da9e0fb3f9df90253a8",
+    "common/nn/mlp.py": "58b52431dccc3f941198c6ee24c86a734dd5faf35538c697ec2cc7c57352f3f9",
+    "downstream/train_eval_from_config.py": "29bb5771696fc10009ab8e50e8787ea00a6667a0440339ad191874be5d5aeaac"
+  }
+}

@@ -1,0 +1,106 @@
+{
+  "baseline_id": "codebert_function_finetune_v5",
+  "batching": {
+    "drop_last": false,
+    "eval_batch_size": 64,
+    "padding": "fixed_right_to_max_length",
+    "shuffle_train": true,
+    "train_batch_size": 32
+  },
+  "encoder": {
+    "adapter": "codebert_sequence_v3",
+    "adapter_module": "pipeline.baselines.adapters.codebert_sequence",
+    "attention_mask": "standard_2d_nonpadding",
+    "config_is_decoder": false,
+    "framework": "transformers_roberta",
+    "hidden_size": 768,
+    "max_content_tokens": 398,
+    "max_length": 400,
+    "model_class": "RobertaModel",
+    "padding": "fixed_right_to_max_length",
+    "pooling": "cls_first_hidden_state",
+    "precision": "fp32",
+    "repo_id": "microsoft/codebert-base",
+    "revision": "3b0952feddeffad0063f274080e3c23d75e7eb39",
+    "special_token_layout": "cls_content_sep",
+    "tokenizer_class": "RobertaTokenizerFast",
+    "truncation": "right_keep_prefix"
+  },
+  "environment": {
+    "enforcement": "capability_based",
+    "reference": {
+      "encoder": {
+        "torch": "2.14.0",
+        "transformers": "4.57.6"
+      },
+      "metrics": {
+        "numpy": "2.5.3",
+        "python_major_minor": "3.12",
+        "scikit_learn": "1.9.1",
+        "scipy": "1.18.1"
+      }
+    }
+  },
+  "head": {
+    "extra_output_dropout": 0.0,
+    "initialization": "roberta_normal_std",
+    "kind": "roberta_classification_head",
+    "num_labels": 1
+  },
+  "input": {
+    "field": "canonical.code",
+    "normalization": "codexglue_whitespace_v1",
+    "remove_comments": false
+  },
+  "loss": {
+    "class_weighting": "none",
+    "name": "binary_cross_entropy_with_logits"
+  },
+  "optimizer": {
+    "betas": [
+      0.9,
+      0.999
+    ],
+    "eps": 1e-08,
+    "exclude_from_weight_decay": [
+      "bias",
+      "LayerNorm.weight"
+    ],
+    "fused": false,
+    "lr": 2e-05,
+    "name": "adamw",
+    "weight_decay": 0.0
+  },
+  "protocol": "PV_official_clean_v1",
+  "scheduler": {
+    "name": "linear_warmup_linear_decay",
+    "warmup_ratio": 0.1
+  },
+  "schema_version": 1,
+  "tokenization": {
+    "cache_format": "shared_npy_v1",
+    "chunk_size": 1024,
+    "implementation": "hf_fast_batched_codexglue_v1",
+    "token_id_dtype": "uint16"
+  },
+  "training": {
+    "deterministic_algorithms": true,
+    "float32_matmul_precision": "highest",
+    "grad_clip_norm": 1.0,
+    "max_epochs": 5
+  },
+  "training_policy_contract": {
+    "name": "source_downstream_training_policy",
+    "version": 1
+  },
+  "upstream": {
+    "repository": "microsoft/CodeXGLUE",
+    "revision": "ac74a62802a0dd159b3258c78a2df8ad36cdf2b9",
+    "task": "Code-Code/Defect-detection"
+  },
+  "validation": {
+    "comparison_epsilon": 1e-12,
+    "every_epochs": 1,
+    "selection_metric": "average_precision"
+  }
+}
