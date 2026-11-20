@@ -121,7 +121,7 @@ def assert_regression_graphs(root: Path) -> None:
         node["kind"] == "predicate" and node["line_start"] == skip_blanks["line_start"]
         for node in abrupt["nodes"]
     ), abrupt["nodes"]
-    
+
     break_graph = graphs["primevul_101919"]
     break_nodes = {node["id"]: node for node in break_graph["nodes"]}
     break_predicate = next(

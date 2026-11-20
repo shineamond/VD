@@ -144,6 +144,8 @@ def readCases(path: String, language: String): Seq[ProbeCase] =
           s"\"code\":${jsonString(n.code)},",
           s"\"line_start\":${jsonInt(n.lineNumber)},",
           s"\"line_end\":${jsonInt(rawLineEndOf(n))},",
+        s"\"column_start\":${jsonInt(rawIntProperty(n, "COLUMN_NUMBER"))},",
+        s"\"column_end\":${jsonInt(rawIntProperty(n, "COLUMN_NUMBER_END"))},",
           s"\"order\":${jsonInt(Try(n.order).toOption)},",
           s"\"ref_id\":${referencedDeclarationId(n).map(jsonString).getOrElse("null")},",
           s"\"name\":${jsonString(Try(n.property("NAME").toString).getOrElse(""))},",

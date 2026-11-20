@@ -1,0 +1,90 @@
+{
+  "case_count": 9,
+  "cases": [
+    {
+      "fixture_sha256": "b6af6e3b37874c907b5954c01bcac5ef60e0a14bef02da1a53940e44d00a2622",
+      "graph_sha256": "f75259bcb45666c28abbcdf1bff136a336ffdb58fb114be548b0fc233024d962",
+      "language": "c",
+      "method_name": "audit_same_line",
+      "purpose": "two increments on one source line",
+      "sample_id": "audit_same_line",
+      "source_file": "repair_cases.c"
+    },
+    {
+      "fixture_sha256": "b6af6e3b37874c907b5954c01bcac5ef60e0a14bef02da1a53940e44d00a2622",
+      "graph_sha256": "873bfa0f14b2d69d4437ffddcd78a427fa1b9584f50d4cd55c89c9630626e3d9",
+      "language": "c",
+      "method_name": "audit_conditional",
+      "purpose": "short-circuit assignment reaching definitions",
+      "sample_id": "audit_conditional",
+      "source_file": "repair_cases.c"
+    },
+    {
+      "fixture_sha256": "b6af6e3b37874c907b5954c01bcac5ef60e0a14bef02da1a53940e44d00a2622",
+      "graph_sha256": "e849be0bb5a9745fc46699d55aa8b23bd7832f81b3eaa8292170a59db12a036b",
+      "language": "c",
+      "method_name": "audit_memory",
+      "purpose": "nested pointer dereference read/write",
+      "sample_id": "audit_memory",
+      "source_file": "repair_cases.c"
+    },
+    {
+      "fixture_sha256": "b6af6e3b37874c907b5954c01bcac5ef60e0a14bef02da1a53940e44d00a2622",
+      "graph_sha256": "b9a9de57b941750379cf155fdd862015c0496f61702461aec69b5d39c192cbc6",
+      "language": "c",
+      "method_name": "audit_nested_write_read",
+      "purpose": "nested memory write then read",
+      "sample_id": "audit_nested_write_read",
+      "source_file": "repair_cases.c"
+    },
+    {
+      "fixture_sha256": "b6af6e3b37874c907b5954c01bcac5ef60e0a14bef02da1a53940e44d00a2622",
+      "graph_sha256": "b1e3a94fe88d0b409d5ea0c7a68b454dcc67410d3beed66f50df4718af9faf34",
+      "language": "c",
+      "method_name": "audit_nested_overwrite",
+      "purpose": "last write to nested memory must kill older write",
+      "sample_id": "audit_nested_overwrite",
+      "source_file": "repair_cases.c"
+    },
+    {
+      "fixture_sha256": "b6af6e3b37874c907b5954c01bcac5ef60e0a14bef02da1a53940e44d00a2622",
+      "graph_sha256": "cbbe6469d29f82740c4ab340946693c85ecfe92284de38d72625e26a13224c65",
+      "language": "c",
+      "method_name": "audit_nested_pointer_change",
+      "purpose": "pointer change must invalidate nested target identity",
+      "sample_id": "audit_nested_pointer_change",
+      "source_file": "repair_cases.c"
+    },
+    {
+      "fixture_sha256": "b6af6e3b37874c907b5954c01bcac5ef60e0a14bef02da1a53940e44d00a2622",
+      "graph_sha256": "6df5d3ca777c585f9ccbc19808c7afca24ffe84700207d6e0848f82e5a832f7a",
+      "language": "c",
+      "method_name": "audit_nested_distinct_pointer",
+      "purpose": "distinct pointer declarations must not create false alias",
+      "sample_id": "audit_nested_distinct_pointer",
+      "source_file": "repair_cases.c"
+    },
+    {
+      "fixture_sha256": "b6af6e3b37874c907b5954c01bcac5ef60e0a14bef02da1a53940e44d00a2622",
+      "graph_sha256": "7ca3d4a86baf213468a38e032de2bb9390eae443af86b85af761d2c878646713",
+      "language": "c",
+      "method_name": "audit_nested_conditional_rebind",
+      "purpose": "conditional pointer replacement defeats must alias",
+      "sample_id": "audit_nested_conditional_rebind",
+      "source_file": "repair_cases.c"
+    },
+    {
+      "fixture_sha256": "b6af6e3b37874c907b5954c01bcac5ef60e0a14bef02da1a53940e44d00a2622",
+      "graph_sha256": "908e58eba578f4794c2f20024fb618ddd1c0a6bf66cc4a847988f206b42fc625",
+      "language": "c",
+      "method_name": "audit_triple_deref",
+      "purpose": "three levels of nested dereference",
+      "sample_id": "audit_triple_deref",
+      "source_file": "repair_cases.c"
+    }
+  ],
+  "graph_schema_version": 4,
+  "joern_version": "4.0.579",
+  "manifest_schema_version": 1,
+  "suite": "statement_extractor_repair_golden"
+}

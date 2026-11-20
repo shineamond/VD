@@ -19,7 +19,7 @@ from pipeline.statement_extract.statement_model_code import (
 
 QUALITY_POLICY = {
     "name": "statement_graph_quality",
-    "version": 6,
+    "version": 7,
 }
 GRAPH_SCHEMA_VERSION = 4
 GRAPH_HASH_SCHEMA_VERSION = 1
@@ -291,15 +291,24 @@ def ambiguous_boolean_branch_nodes(
         labels = [edge.get("label") for edge in edges]
         true_count = labels.count("true")
         false_count = labels.count("false")
-        if true_count <= 1 and false_count <= 1:
-            continue
         node = nodes.get(node_id, {})
+        # A boolean predicate has at most two outgoing CFG edges, regardless
+        # of how many edges are labeled true/false/None. Otherwise projecting
+        # extra edges without a label could silently bypass this quality gate.
+        # SWITCH nodes remain multi-way control structures.
+        too_many_branches = (
+            node.get("kind") == "predicate" and len(edges) > 2
+        )
+        duplicated_boolean_label = true_count > 1 or false_count > 1
+        if not (too_many_branches or duplicated_boolean_label):
+            continue
         issues.append(
             {
                 "node_id": node_id,
                 "kind": node.get("kind"),
                 "control_type": node.get("control_type"),
                 "code": node.get("code"),
+                "outgoing_cfg_edges": len(edges),
                 "true_edges": true_count,
                 "false_edges": false_count,
             }

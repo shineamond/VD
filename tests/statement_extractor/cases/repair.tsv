@@ -1,0 +1,9 @@
+audit_same_line	c	repair_cases.c	audit_same_line	two increments on one source line
+audit_conditional	c	repair_cases.c	audit_conditional	short-circuit assignment reaching definitions
+audit_memory	c	repair_cases.c	audit_memory	nested pointer dereference read/write
+audit_nested_write_read	c	repair_cases.c	audit_nested_write_read	nested memory write then read
+audit_nested_overwrite	c	repair_cases.c	audit_nested_overwrite	last write to nested memory must kill older write
+audit_nested_pointer_change	c	repair_cases.c	audit_nested_pointer_change	pointer change must invalidate nested target identity
+audit_nested_distinct_pointer	c	repair_cases.c	audit_nested_distinct_pointer	distinct pointer declarations must not create false alias
+audit_nested_conditional_rebind	c	repair_cases.c	audit_nested_conditional_rebind	conditional pointer replacement defeats must alias
+audit_triple_deref	c	repair_cases.c	audit_triple_deref	three levels of nested dereference

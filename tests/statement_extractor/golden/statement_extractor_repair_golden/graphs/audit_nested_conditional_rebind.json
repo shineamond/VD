@@ -1,0 +1,154 @@
+{
+  "abstraction": "statement_ir",
+  "counts": {
+    "cdg_edges": 0,
+    "cfg_edges": 2,
+    "ddg_edges": 6,
+    "nodes": 6
+  },
+  "edges": [
+    {
+      "dst": 4,
+      "label": null,
+      "src": 3,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 4,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "flag"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "pp"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "pp"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "pp"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 4,
+      "label": null,
+      "src": 2,
+      "symbols": [
+        "q"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 5,
+      "label": null,
+      "src": 4,
+      "symbols": [
+        "*pp"
+      ],
+      "type": "DDG"
+    }
+  ],
+  "method": {
+    "line_end": 43,
+    "line_start": 39,
+    "name": "audit_nested_conditional_rebind"
+  },
+  "nodes": [
+    {
+      "code": "int flag",
+      "control_type": null,
+      "declared_name": "flag",
+      "declared_type": "int",
+      "id": 0,
+      "kind": "parameter",
+      "line_end": 39,
+      "line_start": 39,
+      "scope_depth": 0
+    },
+    {
+      "code": "int **pp",
+      "control_type": null,
+      "declared_name": "pp",
+      "declared_type": "int**",
+      "id": 1,
+      "kind": "parameter",
+      "line_end": 39,
+      "line_start": 39,
+      "scope_depth": 0
+    },
+    {
+      "code": "int *q",
+      "control_type": null,
+      "declared_name": "q",
+      "declared_type": "int*",
+      "id": 2,
+      "kind": "parameter",
+      "line_end": 39,
+      "line_start": 39,
+      "scope_depth": 0
+    },
+    {
+      "code": "**pp = 7;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 3,
+      "kind": "statement",
+      "line_end": 40,
+      "line_start": 40,
+      "scope_depth": 0
+    },
+    {
+      "code": "flag && (*pp = q);",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 4,
+      "kind": "statement",
+      "line_end": 41,
+      "line_start": 41,
+      "scope_depth": 0
+    },
+    {
+      "code": "return **pp;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 5,
+      "kind": "return",
+      "line_end": 42,
+      "line_start": 42,
+      "scope_depth": 0
+    }
+  ],
+  "sample_id": "audit_nested_conditional_rebind",
+  "schema_version": 4
+}

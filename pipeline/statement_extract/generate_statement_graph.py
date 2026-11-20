@@ -232,6 +232,51 @@ def enclosing_source_call(node_id, parent, ast_nodes, ast_spans):
     return None
 
 
+def opaque_macro_expansion_calls(ast_nodes, ast_spans, cfg_ids, parent, lines):
+    """Identify a one-statement macro call with sibling expanded control AST.
+
+    Joern may expose the expanded IF/FOR structures as siblings of the original
+    source CALL, all attributed to the call's physical line. That expansion
+    cannot be faithfully projected into separate source statements. Retain the
+    exact source CALL as one opaque statement instead, without interpreting
+    macro text or inventing any CFG node/edge.
+
+    Fail closed on ambiguous multiple call roots. Require the entire physical
+    line to equal the source CALL text followed by one semicolon.
+    """
+    control_lines = {
+        ast_spans.get(raw_id, {}).get("line_start")
+        for raw_id, node in ast_nodes.items()
+        if node.get("label") == "CONTROL_STRUCTURE"
+    }
+    # CASE-style macros can emit source-level case labels. Collapsing a
+    # JUMP_TARGET into a generic statement loses switch dispatch semantics.
+    # Do not apply opaque-call projection without full source-level evidence.
+    jump_target_lines = {
+        ast_spans.get(raw_id, {}).get("line_start")
+        for raw_id, node in ast_nodes.items()
+        if node.get("label") == "JUMP_TARGET"
+    }
+    candidates = {}
+    for raw_id in sorted(cfg_ids):
+        raw = ast_spans.get(raw_id, {})
+        if raw.get("label") != "CALL" or not direct_block_child(raw_id, parent, ast_nodes):
+            continue
+        line = raw.get("line_start")
+        if not isinstance(line, int) or not 1 <= line <= len(lines):
+            continue
+        if line not in control_lines or line in jump_target_lines:
+            continue
+        code = authoritative_ast_code(raw_id, ast_nodes, ast_spans).strip()
+        if not code or lines[line - 1].strip() != code + ";":
+            continue
+        candidates.setdefault(line, []).append(raw_id)
+    for line, roots in candidates.items():
+        if len(roots) != 1:
+            raise ValueError(f"ambiguous opaque macro call on line {line}")
+    return {line: roots[0] for line, roots in candidates.items()}
+
+
 def source_local(raw):
     code = str(raw.get("code") or "").lstrip()
     return raw.get("label") == "LOCAL" and bool(code) and not code.startswith("<")
@@ -302,35 +347,102 @@ def condition_children(control_id, children, ast_nodes, cfg_ids):
 
 
 def for_clause_roots(control_id, children, ast_nodes, ast_spans, cfg_ids):
-    """Return FOR init/condition/update CFG roots without entering the body."""
+    """Return (raw CFG root, FOR clause kind) without descending into expressions.
+
+    Joern places init, condition, update, and body in separate ordered AST
+    children. Init/update may be synthetic BLOCKs containing comma-separated
+    expressions. Only direct children of those BLOCKs are clause roots:
+    descending farther misclassifies field names, arithmetic and the actual
+    condition as separate for_update nodes.
+    """
     ordered = ordered_ast_children(control_id, children, ast_spans)
     if not ordered:
         return []
-    body_root = ordered[-1]
-    result = []
-    for child in ordered:
-        if child == body_root:
-            continue
-        label = ast_nodes.get(child, {}).get("label")
-        if child in cfg_ids and label not in {"BLOCK", "JUMP_TARGET"}:
-            result.append(child)
-            continue
-        if label != "BLOCK" or is_source_compound_block(child, {}, ast_nodes):
-            continue
-        update_roots = [
-            raw_id for raw_id in collect_descendants(child, children)
-            if raw_id != child
-            and raw_id in cfg_ids
-            and ast_nodes.get(raw_id, {}).get("label") not in {"BLOCK", "JUMP_TARGET"}
+    # CPG omits absent FOR clauses: for (;;), for (i=0; cond;), etc.
+    # Recover which syntactic clauses are present from the actual Joern CODE
+    # before mapping ordered header children. Never reinterpret a condition
+    # as an update merely because an optional clause is missing.
+    control_code = authoritative_ast_code(control_id, ast_nodes, ast_spans)
+    payload = source_parenthesized_payload([control_code], 1, "for")
+    source_clauses = split_top_level(payload, ";") if payload is not None else []
+    if len(source_clauses) == 3:
+        active = [
+            kind for kind, source in zip(
+                ("for_init", "predicate", "for_update"), source_clauses
+            ) if source.strip()
         ]
-        result.extend(sorted(
-            update_roots,
-            key=lambda raw_id: (
-                ast_spans.get(raw_id, {}).get("order")
-                if isinstance(ast_spans.get(raw_id, {}).get("order"), int) else 10**9,
-                raw_id,
-            ),
-        ))
+    elif (
+        len(source_clauses) == 1
+        and re.search(r"(?<!:):(?!:)", source_clauses[0]) is not None
+    ):
+        # C++ range-based for (auto& item : items) is lowered by Joern into
+        # an iterator .hasNext() predicate. It has no init/condition/update
+        # source triplet; only the CPG predicate may own the CFG branch.
+        header = [
+            child for child in ordered[:-1]
+            if child in cfg_ids and ast_nodes.get(child, {}).get("label") != "BLOCK"
+        ]
+        if len(header) != 1 or not (
+            ".hasNext()" in authoritative_ast_code(header[0], ast_nodes, ast_spans)
+        ):
+            raise ValueError(f"unexpected range-for CPG header: {control_id}")
+        return [(header[0], "predicate")]
+    elif len(source_clauses) == 2 and all(
+        ast_nodes.get(child, {}).get("label") == "BLOCK"
+        and not children.get(child) for child in ordered[:-1]
+    ):
+        # An unresolved source macro (e.g. for (INIT_DISPATCH;)) can leave
+        # only a synthetic empty header and a body in the CPG. Don't invent a
+        # condition or label a body statement as an update.
+        return []
+    else:
+        # Macro-expanded loop headers can lose an initializer semicolon in
+        # emitted CPG CODE (e.g. FORC(6) expands into "for (c = 0;").
+        # Accept the AST only if all three clause slots are represented.
+        if len(ordered) < 4:
+            raise ValueError(f"FOR clause syntax is unresolved: {control_id}")
+        active = ["for_init", "predicate", "for_update"]
+    # The final AST child is the FOR body (including an unbraced statement).
+    # Empty synthetic header BLOCKs contribute no executable clause roots.
+    header = [
+        child for child in ordered[:-1]
+        if not (
+            ast_nodes.get(child, {}).get("label") == "BLOCK"
+            and not children.get(child)
+        )
+    ]
+    if not active:
+        if header:
+            raise ValueError(f"unexpected executable FOR header: {control_id}")
+        return []
+    if len(header) < len(active):
+        raise ValueError(
+            f"unexpected FOR clause AST layout: {control_id}: "
+            f"{len(header)} roots for {len(active)} nonempty clauses"
+        )
+    # LOCAL declarations can precede initializer assignments as additional
+    # direct children. Joern groups comma-separated update expressions inside
+    # a synthetic BLOCK, so extra direct header children belong to init.
+    first_count = len(header) - len(active) + 1
+    clauses = [
+        (active[0], child) for child in header[:first_count]
+    ] + list(zip(active[1:], header[first_count:]))
+    result = []
+    for clause, child in clauses:
+        label = ast_nodes.get(child, {}).get("label")
+        if label == "BLOCK":
+            if is_source_compound_block(child, {}, ast_nodes):
+                raise ValueError(f"unexpected source BLOCK in FOR header: {control_id}")
+            roots = ordered_ast_children(child, children, ast_spans)
+        else:
+            roots = [child]
+        for raw_id in roots:
+            raw_label = ast_nodes.get(raw_id, {}).get("label")
+            if raw_id not in cfg_ids or raw_label in {
+                "BLOCK", "JUMP_TARGET", "FIELD_IDENTIFIER", "LOCAL", "METHOD_RETURN"
+            }:
+                continue
+            result.append((raw_id, clause))
     return result
 
 
@@ -396,6 +508,9 @@ def lexical_scope_depth(node_id, parent, children, ast_nodes):
 def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, source_path):
     parent, children = build_ast(ast_edges)
     lines = split_physical_source_lines(source_path.read_text(encoding="utf-8"))
+    opaque_macro_calls = opaque_macro_expansion_calls(
+        ast_nodes, ast_spans, cfg_ids, parent, lines
+    )
     roots: list[dict] = []
     claimed: set[str] = set()
     predicate_line_ranges: list[tuple[int, int]] = []
@@ -437,6 +552,10 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
         if control_type not in STRUCTURED_CONTROL_TYPES:
             continue
         control_line = ast_spans.get(node_id, {}).get("line_start") or node.get("line")
+        if control_line in opaque_macro_calls:
+            # All controls on this physical source line originate inside the
+            # one opaque invocation; they are not independent source statements.
+            continue
         if isinstance(control_line, int):
             control_header_lines.add(control_line)
         # A source-level macro invocation can expand into structured control flow.
@@ -452,21 +571,40 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
         if not candidates:
             continue
         for_clauses = None
+        source_for_line = ""
         if control_type == "FOR":
             selected = candidates
             control_line = ast_spans.get(node_id, {}).get("line_start") or node.get("line")
-            if isinstance(control_line, int):
-                payload = source_parenthesized_payload(lines, control_line, "for")
-                clauses = split_top_level(payload, ";") if payload is not None else []
-                if len(clauses) == 3:
-                    for_clauses = clauses
+            if isinstance(control_line, int) and 1 <= control_line <= len(lines):
+                source_for_line = lines[control_line - 1].strip()
+                # Joern may lower a macro (FORC3, CASE(n), etc.) into a FOR
+                # even though its source line contains no 'for'. Searching
+                # subsequent source lines would then steal the initializer
+                # from an unrelated later loop.
+                if re.search(r"\bfor\s*\(", source_for_line):
+                    payload = source_parenthesized_payload(lines, control_line, "for")
+                    clauses = split_top_level(payload, ";") if payload is not None else []
+                    if len(clauses) == 3:
+                        for_clauses = clauses
         elif control_type == "DO":
             selected = [candidates[-1]]
         else:
             selected = [candidates[0]]
-        for index, root_id in enumerate(selected):
-            root_node = ast_nodes[root_id]
+        init_roots = (
+            [raw_id for raw_id, clause in selected if clause == "for_init"]
+            if control_type == "FOR" else []
+        )
+        init_clauses = (
+            split_top_level(for_clauses[0], ",") if for_clauses else []
+        )
+        init_index = 0
+        for index, candidate in enumerate(selected):
             kind = "predicate"
+            if control_type == "FOR":
+                root_id, kind = candidate
+            else:
+                root_id = candidate
+            root_node = ast_nodes[root_id]
             code = authoritative_ast_code(root_id, ast_nodes, ast_spans)
             representative = root_id
             if control_type == "SWITCH":
@@ -477,13 +615,33 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
                 selector = match.group(1).strip() if match else code
                 code = f"switch ({selector})"
                 representative = node_id
-            elif control_type == "FOR":
-                kind = ("for_init", "predicate", "for_update")[min(index, 2)]
-                if kind == "for_init":
-                    source_code = for_clauses[0] if for_clauses else ""
-                    code = source_code or code
-                    if code and not code.endswith(";"):
-                        code += ";"
+            elif control_type == "FOR" and kind == "for_init":
+                # A source-level comma-separated initializer can contain
+                # multiple distinct CFG roots. Never reuse the entire clause
+                # as each root's code (which would merge distinct nodes).
+                if len(init_clauses) == len(init_roots):
+                    code = init_clauses[init_index] or code
+                elif len(init_roots) == 1 and for_clauses:
+                    code = for_clauses[0] or code
+                elif (
+                    not for_clauses
+                    and re.fullmatch(
+                        r"(?:int|float|double|long|short|char|auto|bool|size_t|signed|unsigned)",
+                        code.strip(),
+                    )
+                    and re.fullmatch(
+                        r"[A-Za-z_]\w*\s*\([^;]*\)\s*;",
+                        source_for_line,
+                    )
+                ):
+                    # A macro-expanded FOR can expose a bare type token as a
+                    # synthetic CPG initializer (e.g. int from CASE(1)).
+                    # Preserve the actual source-level macro invocation,
+                    # not the invalid Statement IR node 'int;'.
+                    code = source_for_line
+                init_index += 1
+                if code and not code.endswith(";"):
+                    code += ";"
             roots.append({"root": root_id, "representative": representative,
                           "kind": kind, "code": code, "control_type": control_type,
                           "order": ast_spans.get(root_id, {}).get("order")})
@@ -534,6 +692,9 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
     for node_id in ordered_cfg_ids:
         node = ast_nodes.get(node_id, {})
         label = node.get("label")
+        line = ast_spans.get(node_id, {}).get("line_start") or node.get("line")
+        if line in opaque_macro_calls and node_id != opaque_macro_calls[line]:
+            continue
         if node_id in claimed or label in {"METHOD", "METHOD_RETURN"}:
             continue
         # Macro-expanded calls below RETURN are expression fragments, even when
@@ -574,8 +735,12 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
         else:
             code, line_end = source_statement(lines, line_start, metadata["line_end"])
         kind = "return" if label == "RETURN" else (
-            "declaration" if line_start in local_lines else "statement"
+            "declaration"
+            if line_start in local_lines and line_start not in opaque_macro_calls
+            else "statement"
         )
+        # Synthetic LOCALs created by macro expansion are not evidence that
+        # the source-level macro invocation is a declaration.
         roots.append({"root": node_id, "representative": node_id,
                       "kind": kind, "code": code,
                       "control_type": None, "forced_line_end": line_end,
@@ -595,6 +760,7 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
             and direct_block_child(node_id, parent, ast_nodes)
             and line not in control_header_lines
             and line not in represented_declaration_lines
+            and line not in opaque_macro_calls
         ):
             bare_locals_by_line[line].append(node_id)
     for line_start, local_ids in sorted(bare_locals_by_line.items()):
@@ -620,43 +786,49 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
         })
         claimed.update(ordered_locals)
 
-    deduplicated = {}
+    # A frontend may emit several CFG/AST nodes for one physical occurrence,
+    # but repeated identical statements on one line are distinct executions.
+    # Count literal source occurrences as a fallback while the Joern probe does
+    # not expose precise column/source offsets.
+    deduplicated: dict[tuple, list[dict]] = {}
     preference = {"return": 3, "declaration": 2, "statement": 1}
     for row in roots:
-        line_start = (
-            ast_spans.get(row["root"], {}).get("line_start")
-            or ast_nodes[row["root"]].get("line")
-        )
-        key = (line_start, re.sub(r"\s+", " ", row["code"]).strip())
+        line_start = (ast_spans.get(row["root"], {}).get("line_start")
+                      or ast_nodes[row["root"]].get("line"))
+        normalized = re.sub(r"\s+", " ", row["code"]).strip()
+        column = ast_spans.get(row["root"], {}).get("column_start")
+        column = column if type(column) is int and column > 0 else None
+        # New Joern probes supply source columns; legacy probes fall back to
+        # counting distinct source occurrences of normalized statement text.
+        key = (line_start, normalized, column)
         row["aliases"] = list(row.get("aliases", [row["root"]]))
-        existing = deduplicated.get(key)
-        if existing is None:
-            deduplicated[key] = row
+        candidates = deduplicated.setdefault(key, [])
+        if column is not None:
+            occurrences = 1
+        elif isinstance(line_start, int) and 1 <= line_start <= len(lines) and normalized:
+            pattern = re.escape(normalized).replace(r"\ ", r"\s+")
+            occurrences = len(re.findall(pattern, lines[line_start - 1]))
+        else:
+            occurrences = 0
+        if len(candidates) < max(1, occurrences):
+            candidates.append(row)
             continue
+        # Merge redundant AST roots and retain existing deterministic priority.
+        existing = candidates[-1]
         row_preference = preference.get(row["kind"], 0)
         existing_preference = preference.get(existing["kind"], 0)
-        row_tie = (
-            row.get("order") if isinstance(row.get("order"), int) else 10**9,
-            str(row["root"]),
-        )
-        existing_tie = (
-            existing.get("order")
-            if isinstance(existing.get("order"), int)
-            else 10**9,
-            str(existing["root"]),
-        )
-        if (
-            row_preference > existing_preference
-            or (
-                row_preference == existing_preference
-                and row_tie < existing_tie
-            )
+        row_tie = (row.get("order") if isinstance(row.get("order"), int)
+                   else 10**9, str(row["root"]))
+        existing_tie = (existing.get("order") if isinstance(existing.get("order"), int)
+                        else 10**9, str(existing["root"]))
+        if row_preference > existing_preference or (
+            row_preference == existing_preference and row_tie < existing_tie
         ):
             row["aliases"].extend(existing["aliases"])
-            deduplicated[key] = row
+            candidates[-1] = row
         else:
             existing["aliases"].extend(row["aliases"])
-    roots = list(deduplicated.values())
+    roots = [row for group in deduplicated.values() for row in group]
 
     kind_rank = {
         "parameter": -1,
@@ -732,6 +904,16 @@ def build_statement_ir(ast_nodes, ast_edges, ast_spans, cfg_ids, metadata, sourc
             if ast_nodes.get(control_id, {}).get("label") == "CONTROL_STRUCTURE":
                 owners[control_id] = owner_key
     owners.update(declaration_owners(nodes, ast_nodes, ast_spans))
+    retained_roots = {node["raw_id"] for node in nodes}
+    for line, call_root in opaque_macro_calls.items():
+        if call_root not in retained_roots:
+            raise ValueError(f"opaque macro source CALL was not retained: {line}")
+        # All raw Joern AST/CFG fragments on this line share one source-level
+        # macro invocation. Assign them to the retained CALL, so the CFG/PDG
+        # projection cannot leak internal expanded nodes onto a preceding IF.
+        for raw_id, raw in ast_spans.items():
+            if raw.get("line_start") == line:
+                owners[raw_id] = call_root
     return nodes, owners, parent, children
 
 
@@ -950,11 +1132,34 @@ def declaration_owners(nodes, ast_nodes, ast_spans):
     return result
 
 
+SHORT_CIRCUIT_OPERATORS = {
+    "<operator>.logicalAnd", "<operator>.logicalOr",
+    "<operator>.conditional", "<operator>.elvis",
+}
+
+
+def definition_is_conditional(raw_id, statement_root, parent, children,
+                              ast_nodes, ast_spans):
+    """Detect a write that can be skipped within one statement-graph node."""
+    current = raw_id
+    while current != statement_root:
+        ancestor = parent.get(current)
+        if ancestor is None:
+            break
+        if ast_nodes.get(ancestor, {}).get("label") in SHORT_CIRCUIT_OPERATORS:
+            ordered = ordered_ast_children(ancestor, children, ast_spans)
+            if ordered and current in ordered[1:]:
+                return True
+        current = ancestor
+    return False
+
+
 def statement_variable_facts(
     statement_roots, parent, children, ast_nodes, ast_spans
 ):
     uses: dict[str, str] = {}
     definitions: set[str] = set()
+    conditional_definitions: set[str] = set()
 
     for statement_root in statement_roots:
         descendants = sorted(
@@ -980,20 +1185,21 @@ def statement_variable_facts(
             label = str(ast_nodes.get(raw_id, {}).get("label") or "")
             operands = ordered_ast_children(raw_id, children, ast_spans)
             lhs = operands[0] if operands else None
-            if label.startswith("<operator>.assignment"):
-                if ast_nodes.get(lhs, {}).get("label") == "IDENTIFIER":
-                    ref_id = ast_spans.get(lhs, {}).get("ref_id")
-                    if ref_id:
-                        definitions.add(str(ref_id))
-            elif label in {
+            if label.startswith("<operator>.assignment") or label in {
                 "<operator>.postIncrement", "<operator>.postDecrement",
                 "<operator>.preIncrement", "<operator>.preDecrement",
             }:
                 if ast_nodes.get(lhs, {}).get("label") == "IDENTIFIER":
                     ref_id = ast_spans.get(lhs, {}).get("ref_id")
                     if ref_id:
-                        definitions.add(str(ref_id))
-    return uses, definitions
+                        target = (
+                            conditional_definitions if definition_is_conditional(
+                                raw_id, statement_root, parent, children,
+                                ast_nodes, ast_spans,
+                            ) else definitions
+                        )
+                        target.add(str(ref_id))
+    return uses, definitions, conditional_definitions
 
 
 def merge_definition_maps(target, source):
@@ -1036,6 +1242,10 @@ def reaching_definition_inputs(nodes, cfg_edges, variable_facts):
             }
             for ref_id in variable_facts[root][1]:
                 outgoing[ref_id] = {root}
+            # A MAY-definition cannot kill an incoming definition because the
+            # conditional operation may be skipped on this statement's path.
+            for ref_id in variable_facts[root][2]:
+                outgoing.setdefault(ref_id, set()).add(root)
             if incoming != in_maps[root] or outgoing != out_maps[root]:
                 in_maps[root] = incoming
                 out_maps[root] = outgoing
@@ -1065,6 +1275,12 @@ POST_UPDATE_OPERATORS = {
 MEMORY_ACCESS_OPERATORS = {
     "<operator>.indirection", "<operator>.indirectIndexAccess",
 }
+# Distinct from AST root IDs (strings): a memory value supplied at method
+# entry, before any explicit write to that exact symbolic location.
+MEMORY_ENTRY_OWNER = ("memory-entry",)
+# Bound the cost/precision of nested pointer resolution. Deeper ambiguous
+# expressions remain unresolved rather than being matched by source text.
+MAX_NESTED_MEMORY_PASSES = 8
 
 
 def identifier_value_key(raw_id, statement_root, reaching_inputs, ast_spans,
@@ -1084,7 +1300,7 @@ def identifier_value_key(raw_id, statement_root, reaching_inputs, ast_spans,
 
 
 def expression_value_key(raw_id, statement_root, reaching_inputs,
-                         children, ast_nodes, ast_spans):
+                         children, ast_nodes, ast_spans, memory_inputs=None):
     node = ast_nodes.get(raw_id, {})
     label = str(node.get("label") or "")
     ordered = ordered_ast_children(raw_id, children, ast_spans)
@@ -1094,6 +1310,23 @@ def expression_value_key(raw_id, statement_root, reaching_inputs,
         )
     if label == "LITERAL":
         return ("literal", str(node.get("code") or "").strip())
+    if label in MEMORY_ACCESS_OPERATORS:
+        # A pointer loaded by *pp is a VALUE, not the *pp location itself.
+        # Its version is the unique owner of that location on entry to the
+        # statement. If multiple definitions reach it, aliasing is ambiguous
+        # and the outer location must remain unknown (fail closed).
+        if memory_inputs is None:
+            return None
+        location = memory_location_key(
+            raw_id, statement_root, reaching_inputs,
+            children, ast_nodes, ast_spans, memory_inputs=memory_inputs,
+        )
+        if location is None:
+            return None
+        owners = memory_inputs.get(statement_root, {}).get(location, set())
+        if len(owners) != 1:
+            return None
+        return ("memory-value", location, next(iter(owners)))
     if label in PRE_UPDATE_OPERATORS and len(ordered) == 1:
         operand = ordered[0]
         if ast_nodes.get(operand, {}).get("label") != "IDENTIFIER":
@@ -1105,7 +1338,7 @@ def expression_value_key(raw_id, statement_root, reaching_inputs,
     if label in POST_UPDATE_OPERATORS and len(ordered) == 1:
         return expression_value_key(
             ordered[0], statement_root, reaching_inputs,
-            children, ast_nodes, ast_spans,
+            children, ast_nodes, ast_spans, memory_inputs=memory_inputs,
         )
     if label not in PURE_VALUE_OPERATORS or not ordered:
         return None
@@ -1113,7 +1346,7 @@ def expression_value_key(raw_id, statement_root, reaching_inputs,
     for child in ordered:
         operand = expression_value_key(
             child, statement_root, reaching_inputs,
-            children, ast_nodes, ast_spans,
+            children, ast_nodes, ast_spans, memory_inputs=memory_inputs,
         )
         if operand is None:
             return None
@@ -1122,23 +1355,23 @@ def expression_value_key(raw_id, statement_root, reaching_inputs,
 
 
 def memory_location_key(raw_id, statement_root, reaching_inputs,
-                        children, ast_nodes, ast_spans):
+                        children, ast_nodes, ast_spans, memory_inputs=None):
     label = str(ast_nodes.get(raw_id, {}).get("label") or "")
     ordered = ordered_ast_children(raw_id, children, ast_spans)
     if label == "<operator>.indirection" and len(ordered) == 1:
         pointer = expression_value_key(
             ordered[0], statement_root, reaching_inputs,
-            children, ast_nodes, ast_spans,
+            children, ast_nodes, ast_spans, memory_inputs=memory_inputs,
         )
         return None if pointer is None else ("dereference", pointer)
     if label == "<operator>.indirectIndexAccess" and len(ordered) == 2:
         base = expression_value_key(
             ordered[0], statement_root, reaching_inputs,
-            children, ast_nodes, ast_spans,
+            children, ast_nodes, ast_spans, memory_inputs=memory_inputs,
         )
         index = expression_value_key(
             ordered[1], statement_root, reaching_inputs,
-            children, ast_nodes, ast_spans,
+            children, ast_nodes, ast_spans, memory_inputs=memory_inputs,
         )
         if base is None or index is None:
             return None
@@ -1155,6 +1388,10 @@ def memory_access_mode(raw_id, statement_root, parent, children,
             break
         label = str(ast_nodes.get(ancestor, {}).get("label") or "")
         operands = ordered_ast_children(ancestor, children, ast_spans)
+        # A nested dereference reads an address needed by an outer lvalue.
+        # In **pp = 7, inner *pp is a read, not another write.
+        if label in MEMORY_ACCESS_OPERATORS:
+            return "read"
         if label.startswith("<operator>.assignment") and operands:
             lhs = operands[0]
             lhs_nodes = collect_descendants(lhs, children)
@@ -1170,7 +1407,7 @@ def memory_access_mode(raw_id, statement_root, parent, children,
 
 
 def memory_accesses(statement_roots, statement_root, reaching_inputs,
-                    parent, children, ast_nodes, ast_spans):
+                    parent, children, ast_nodes, ast_spans, memory_inputs=None):
     result = []
     seen = set()
     raw_ids = set()
@@ -1189,7 +1426,7 @@ def memory_accesses(statement_roots, statement_root, reaching_inputs,
             continue
         key = memory_location_key(
             raw_id, statement_root, reaching_inputs,
-            children, ast_nodes, ast_spans,
+            children, ast_nodes, ast_spans, memory_inputs=memory_inputs,
         )
         if key is None:
             continue
@@ -1201,7 +1438,10 @@ def memory_accesses(statement_roots, statement_root, reaching_inputs,
         mode = memory_access_mode(
             raw_id, statement_root, parent, children, ast_nodes, ast_spans
         )
-        result.append((key, code, mode))
+        conditional = definition_is_conditional(
+            raw_id, statement_root, parent, children, ast_nodes, ast_spans,
+        ) if mode in {"write", "readwrite"} else False
+        result.append((key, code, mode, conditional))
     return result
 
 
@@ -1210,7 +1450,7 @@ def merge_memory_maps(target, source):
         target.setdefault(location, set()).update(owners)
 
 
-def memory_reaching_inputs(nodes, cfg_edges, memory_facts):
+def memory_reaching_inputs(nodes, cfg_edges, memory_facts, *, track_entry=False):
     executable = [node["raw_id"] for node in nodes if node["kind"] != "parameter"]
     if not executable:
         return {}
@@ -1221,6 +1461,13 @@ def memory_reaching_inputs(nodes, cfg_edges, memory_facts):
             predecessors[dst].add(src)
     entry_roots = {root for root in executable if not predecessors[root]}
     entry_roots.add(executable[0])
+    # Track the no-write path explicitly for pointer-valued memory. Without
+    # it, a write in one branch incorrectly looks like the sole reaching
+    # version after a merge where the other branch retained the entry value.
+    entry_values = {
+        loc: {MEMORY_ENTRY_OWNER}
+        for facts in memory_facts.values() for loc in facts
+    } if track_entry else {}
     in_maps = {root: {} for root in executable}
     out_maps = {root: {} for root in executable}
     changed = True
@@ -1230,12 +1477,17 @@ def memory_reaching_inputs(nodes, cfg_edges, memory_facts):
             incoming = {}
             for predecessor in predecessors[root]:
                 merge_memory_maps(incoming, out_maps[predecessor])
+            if root in entry_roots:
+                merge_memory_maps(incoming, entry_values)
             outgoing = {
                 location: set(owners) for location, owners in incoming.items()
             }
             for location, fact in memory_facts.get(root, {}).items():
                 if fact["write"]:
-                    outgoing[location] = {root}
+                    if fact.get("unconditional_write", True):
+                        outgoing[location] = {root}
+                    else:
+                        outgoing.setdefault(location, set()).add(root)
             if incoming != in_maps[root] or outgoing != out_maps[root]:
                 in_maps[root] = incoming
                 out_maps[root] = outgoing
@@ -1258,33 +1510,60 @@ def augment_syntax_dependencies(
     # REF identifies the declaration, while CFG reaching definitions decide
     # which concrete write supplies each use. This prevents a killed parameter
     # definition from remaining connected after a plain assignment.
-    for root, (uses, _) in variable_facts.items():
+    for root, (uses, _, _) in variable_facts.items():
         for ref_id, symbol in uses.items():
             for src_owner in reaching_inputs[root].get(ref_id, set()):
                 if src_owner != root and src_owner in node_roots:
                     dependencies[("DDG", src_owner, root)].add(symbol)
 
-    memory_facts = {}
-    for node in nodes:
-        if node["kind"] == "parameter":
-            continue
-        root = node["raw_id"]
-        facts = {}
-        for location, symbol, mode in memory_accesses(
-            node["analysis_roots"], root, reaching_inputs,
-            parent, children, ast_nodes, ast_spans,
-        ):
-            fact = facts.setdefault(location, {
-                "read": False, "write": False, "symbols": set(),
-            })
-            if mode in {"read", "readwrite"}:
-                fact["read"] = True
-                fact["symbols"].add(symbol)
-            if mode in {"write", "readwrite"}:
-                fact["write"] = True
-        memory_facts[root] = facts
+    def build_memory_facts(versions):
+        memory_facts = {}
+        for node in nodes:
+            if node["kind"] == "parameter":
+                continue
+            root = node["raw_id"]
+            facts = {}
+            for location, symbol, mode, conditional in memory_accesses(
+                node["analysis_roots"], root, reaching_inputs,
+                parent, children, ast_nodes, ast_spans, memory_inputs=versions,
+            ):
+                fact = facts.setdefault(location, {
+                    "read": False, "write": False,
+                    "unconditional_write": False, "symbols": set(),
+                })
+                if mode in {"read", "readwrite"}:
+                    fact["read"] = True
+                    fact["symbols"].add(symbol)
+                if mode in {"write", "readwrite"}:
+                    fact["write"] = True
+                    if not conditional:
+                        fact["unconditional_write"] = True
+            memory_facts[root] = facts
+        return memory_facts
 
-    memory_inputs = memory_reaching_inputs(nodes, cfg_edges, memory_facts)
+    # Pass 0 resolves direct accesses (*p, a[i]). Later passes can resolve
+    # nested pointers (**pp, ***pp) using the uniquely reaching version of
+    # each inner memory value. Values with competing owners remain unknown.
+    # No statement-text matching or assumptions about unknown aliases.
+    memory_inputs = None
+    memory_facts = None
+    for _ in range(MAX_NESTED_MEMORY_PASSES):
+        next_facts = build_memory_facts(memory_inputs)
+        next_inputs = memory_reaching_inputs(
+            nodes, cfg_edges, next_facts, track_entry=True,
+        )
+        if next_facts == memory_facts and next_inputs == memory_inputs:
+            memory_facts, memory_inputs = next_facts, next_inputs
+            break
+        memory_facts, memory_inputs = next_facts, next_inputs
+    else:
+        # An unresolved or nonconvergent pointer-location identity must never
+        # leak into a must-alias DDG edge. Keep only direct accesses instead
+        # of trusting a partially resolved final iteration.
+        memory_facts = build_memory_facts(None)
+        memory_inputs = memory_reaching_inputs(
+            nodes, cfg_edges, memory_facts, track_entry=True,
+        )
     for root, facts in memory_facts.items():
         for location, fact in facts.items():
             if not fact["read"]:
@@ -1676,13 +1955,33 @@ def label_cfg(cfg_edges, nodes, case_labels, parent, children, ast_nodes, ast_sp
                 src, ordered, by_raw, parent, children, ast_nodes, ast_spans,
             )
             if len(ordered) > 1 and true_target is None:
-                raise ValueError(
-                    f"Unable to identify structural true target for {src_node}"
-                )
+                if src_node.get("control_type") != "FOR":
+                    raise ValueError(
+                        f"Unable to identify structural true target for {src_node}"
+                    )
+                # A projected FOR can have ambiguous body / update exits.
+                # Preserve its CFG without inventing boolean branch labels.
             if true_target is not None and true_target != false_target:
                 # Labels describe the evaluated predicate as written; unary `!`
                 # is part of that predicate and must not trigger another inversion.
-                label = "true" if dst == true_target else "false"
+                if dst == true_target:
+                    label = "true"
+                elif false_target is not None:
+                    label = "false" if dst == false_target else None
+                elif len(ordered) == 2:
+                    label = "false"
+                elif src_node.get("control_type") == "FOR":
+                    # Multiple outgoing projected edges need not represent
+                    # distinct boolean outcomes. An update/continue may be a
+                    # third edge after CFG owner projection; label only the
+                    # unique branch outside the FOR AST as false.
+                    control_id = parent.get(src)
+                    outside = [
+                        target for target in ordered
+                        if not ast_contains(control_id, target, parent)
+                    ]
+                    if len(outside) == 1 and dst == outside[0]:
+                        label = "false"
         else:
             src_case = case_for_line(case_labels, src_node["line_start"])
             dst_case = case_for_line(case_labels, dst_node["line_start"])

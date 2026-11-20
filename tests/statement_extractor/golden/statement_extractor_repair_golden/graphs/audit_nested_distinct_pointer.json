@@ -1,0 +1,89 @@
+{
+  "abstraction": "statement_ir",
+  "counts": {
+    "cdg_edges": 0,
+    "cfg_edges": 1,
+    "ddg_edges": 2,
+    "nodes": 4
+  },
+  "edges": [
+    {
+      "dst": 3,
+      "label": null,
+      "src": 2,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "pp"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 3,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "other"
+      ],
+      "type": "DDG"
+    }
+  ],
+  "method": {
+    "line_end": 37,
+    "line_start": 34,
+    "name": "audit_nested_distinct_pointer"
+  },
+  "nodes": [
+    {
+      "code": "int **pp",
+      "control_type": null,
+      "declared_name": "pp",
+      "declared_type": "int**",
+      "id": 0,
+      "kind": "parameter",
+      "line_end": 34,
+      "line_start": 34,
+      "scope_depth": 0
+    },
+    {
+      "code": "int **other",
+      "control_type": null,
+      "declared_name": "other",
+      "declared_type": "int**",
+      "id": 1,
+      "kind": "parameter",
+      "line_end": 34,
+      "line_start": 34,
+      "scope_depth": 0
+    },
+    {
+      "code": "**pp = 7;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 2,
+      "kind": "statement",
+      "line_end": 35,
+      "line_start": 35,
+      "scope_depth": 0
+    },
+    {
+      "code": "return **other;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 3,
+      "kind": "return",
+      "line_end": 36,
+      "line_start": 36,
+      "scope_depth": 0
+    }
+  ],
+  "sample_id": "audit_nested_distinct_pointer",
+  "schema_version": 4
+}

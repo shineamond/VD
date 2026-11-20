@@ -1,0 +1,87 @@
+{
+  "abstraction": "statement_ir",
+  "counts": {
+    "cdg_edges": 0,
+    "cfg_edges": 1,
+    "ddg_edges": 3,
+    "nodes": 3
+  },
+  "edges": [
+    {
+      "dst": 2,
+      "label": null,
+      "src": 1,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 1,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "pp"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "pp"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "**pp"
+      ],
+      "type": "DDG"
+    }
+  ],
+  "method": {
+    "line_end": 20,
+    "line_start": 17,
+    "name": "audit_nested_write_read"
+  },
+  "nodes": [
+    {
+      "code": "int **pp",
+      "control_type": null,
+      "declared_name": "pp",
+      "declared_type": "int**",
+      "id": 0,
+      "kind": "parameter",
+      "line_end": 17,
+      "line_start": 17,
+      "scope_depth": 0
+    },
+    {
+      "code": "**pp = 7;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 1,
+      "kind": "statement",
+      "line_end": 18,
+      "line_start": 18,
+      "scope_depth": 0
+    },
+    {
+      "code": "return **pp;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 2,
+      "kind": "return",
+      "line_end": 19,
+      "line_start": 19,
+      "scope_depth": 0
+    }
+  ],
+  "sample_id": "audit_nested_write_read",
+  "schema_version": 4
+}

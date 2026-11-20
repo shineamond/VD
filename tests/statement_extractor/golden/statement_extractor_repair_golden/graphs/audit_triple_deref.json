@@ -1,0 +1,87 @@
+{
+  "abstraction": "statement_ir",
+  "counts": {
+    "cdg_edges": 0,
+    "cfg_edges": 1,
+    "ddg_edges": 3,
+    "nodes": 3
+  },
+  "edges": [
+    {
+      "dst": 2,
+      "label": null,
+      "src": 1,
+      "symbols": [],
+      "type": "CFG"
+    },
+    {
+      "dst": 1,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "ppp"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 0,
+      "symbols": [
+        "ppp"
+      ],
+      "type": "DDG"
+    },
+    {
+      "dst": 2,
+      "label": null,
+      "src": 1,
+      "symbols": [
+        "***ppp"
+      ],
+      "type": "DDG"
+    }
+  ],
+  "method": {
+    "line_end": 48,
+    "line_start": 45,
+    "name": "audit_triple_deref"
+  },
+  "nodes": [
+    {
+      "code": "int ***ppp",
+      "control_type": null,
+      "declared_name": "ppp",
+      "declared_type": "int***",
+      "id": 0,
+      "kind": "parameter",
+      "line_end": 45,
+      "line_start": 45,
+      "scope_depth": 0
+    },
+    {
+      "code": "***ppp = 7;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 1,
+      "kind": "statement",
+      "line_end": 46,
+      "line_start": 46,
+      "scope_depth": 0
+    },
+    {
+      "code": "return ***ppp;",
+      "control_type": null,
+      "declared_name": null,
+      "declared_type": null,
+      "id": 2,
+      "kind": "return",
+      "line_end": 47,
+      "line_start": 47,
+      "scope_depth": 0
+    }
+  ],
+  "sample_id": "audit_triple_deref",
+  "schema_version": 4
+}
