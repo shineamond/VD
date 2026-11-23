@@ -1,11 +1,5 @@
 from __future__ import annotations
-
-"""Shared candidate generation, exact Jaccard and threshold audit.
-
-Consumers supply their pair-index width. No dataset artifacts are written here.
-"""
-
-import base64
+"""Source-only multi-k candidate/exact sensitivity audit and frozen relations."""
 import heapq
 import json
 import math
@@ -13,48 +7,26 @@ import multiprocessing
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
-from typing import Any, Callable
-
-from pipeline.artifact_io import (
-    atomic_write_bytes, iter_jsonl, pretty_json_bytes, sha256_file, write_jsonl,
+from typing import Any
+from pipeline.artifact_io import iter_jsonl, write_jsonl
+from pipeline.dedup.dedup_primitives import (
+    SourcePolicy, UnionFind, artifact_stage, publish, require, rows,
+    chunk_byte_tasks as _chunk_tasks,
 )
-from pipeline.dedup import (
-    cpu_tensor_resource_core as cpu_core,
-    near_clone_signatures_core as signature_core,
+from pipeline.dedup.near_clone_signatures_core import (
+    SHINGLE_SIZES, _shingle_hashes, _decode_signature,
 )
-
-from pipeline.dedup.dedup_primitives import UnionFind as _UnionFind
-from pipeline.dedup.dedup_primitives import chunk_byte_tasks as _chunk_tasks
-from pipeline.dedup.near_clone_signatures_core import _shingle_hashes
 from pipeline.dedup.source_normalization import conservative_source_tokens
 
-EXACT_POLICY = {
-    "name": "token_shingle_exact_jaccard_audit",
-    "version": 1,
-    "shingle_size": 7,
-    "candidate_shared_kmv_hashes_min": 1,
-    "candidate_min_possible_jaccard": 0.70,
-    "threshold_grid": [0.70, 0.75, 0.80, 0.85, 0.90, 0.925, 0.95, 0.975, 0.99],
-}
-_PAIR_BITS = 18
+THRESHOLD_MILLIS = (900, 925, 950, 975)
+EXACT_POLICY = {"candidate_min_possible_jaccard": 0.70}
+_PAIR_BITS = 19
 _PAIR_MASK = (1 << _PAIR_BITS) - 1
 _WORKER_IDS: set[str] | None = None
 _WORKER_PERSON: bytes | None = None
+_WORKER_K: int = 7
 _SCORE_SETS: list[frozenset[int]] | None = None
 _SCORE_IDS: list[str] | None = None
-
-
-def _decode_kmv(value: str | None) -> tuple[int, ...]:
-    if value is None:
-        return ()
-    raw = base64.b64decode(value)
-    if len(raw) % 16:
-        raise ValueError("invalid KMV signature")
-    return tuple(
-        int.from_bytes(raw[index : index + 16], "big")
-        for index in range(0, len(raw), 16)
-    )
-
 
 def _candidate_pairs(
     counts: list[int],
@@ -101,10 +73,11 @@ def _candidate_pairs(
     }
 
 
-def _init_shingle_worker(sample_ids: set[str], person: bytes) -> None:
-    global _WORKER_IDS, _WORKER_PERSON
+def _init_shingle_worker(sample_ids: set[str], person: bytes, k: int = 7) -> None:
+    global _WORKER_IDS, _WORKER_PERSON, _WORKER_K
     _WORKER_IDS = sample_ids
     _WORKER_PERSON = person
+    _WORKER_K = k
 
 
 def _build_shingle_chunk(
@@ -140,7 +113,7 @@ def _build_shingle_chunk(
                     frozenset(
                         _shingle_hashes(
                             tokens,
-                            EXACT_POLICY["shingle_size"],
+                            _WORKER_K,
                             _WORKER_PERSON,
                         )
                     ),
@@ -154,19 +127,20 @@ def _build_shingle_sets(
     ids: list[str],
     workers: int,
     person: bytes,
+    k: int = 7,
 ) -> list[frozenset[int]]:
     id_set = set(ids)
     by_id: dict[str, frozenset[int]] = {}
     tasks = _chunk_tasks(canonical_paths, workers)
     if workers == 1:
-        _init_shingle_worker(id_set, person)
+        _init_shingle_worker(id_set, person, k)
         chunks = map(_build_shingle_chunk, tasks)
         executor = None
     else:
         executor = ProcessPoolExecutor(
             max_workers=workers,
             initializer=_init_shingle_worker,
-            initargs=(id_set, person),
+            initargs=(id_set, person, k),
         )
         chunks = executor.map(_build_shingle_chunk, tasks, chunksize=1)
     try:
@@ -273,548 +247,150 @@ def _score_candidates(
     return accepted, hist, below[:256]
 
 
-def _seed_union(ids: list[str], family_components: list[list[str]]) -> _UnionFind:
-    union = _UnionFind(ids)
-    for members in family_components:
-        if len(members) < 2:
-            continue
-        anchor = members[0]
-        for member in members[1:]:
-            union.union(anchor, member)
-    return union
-
-
-def _component_stats(
-    union: _UnionFind, ids: list[str], samples: dict[str, dict[str, Any]]
-) -> dict[str, Any]:
-    groups: dict[str, list[str]] = defaultdict(list)
-    for sample_id in ids:
-        groups[union.find(sample_id)].append(sample_id)
-    sizes = Counter(len(members) for members in groups.values())
-    multi = [members for members in groups.values() if len(members) > 1]
-    cross = [
-        members
-        for members in multi
-        if len({samples[sample_id]["orig_split"] for sample_id in members}) > 1
-    ]
-    mixed = [
-        members
-        for members in multi
-        if len({samples[sample_id]["label"] for sample_id in members}) > 1
-    ]
+def _component_census(policy: SourcePolicy, ids: list[str], samples: dict,
+                      hard_groups: list[dict], official_pairs: list[dict],
+                      edges: list[dict]) -> dict:
+    """DiverseVul: assess the same hard + near + project/commit family links."""
+    uf = UnionFind(ids)
+    for group in hard_groups:
+        members = group["member_ids"]
+        for sid in members[1:]:
+            uf.union(members[0], sid)
+    for pair in edges:
+        uf.union(pair["a"], pair["b"])
+    policy.extra_family_edges(uf, ids, samples, official_pairs)
+    sizes = Counter(uf.find(sid) for sid in ids)
     return {
-        "components": len(groups),
-        "multi_sample_components": len(multi),
-        "samples_in_multi_sample_components": sum(map(len, multi)),
-        "max_component_size": max(sizes),
-        "components_gt_10": sum(size > 10 for size in map(len, multi)),
-        "components_gt_25": sum(size > 25 for size in map(len, multi)),
-        "components_gt_50": sum(size > 50 for size in map(len, multi)),
-        "components_gt_100": sum(size > 100 for size in map(len, multi)),
-        "components_gt_500": sum(size > 500 for size in map(len, multi)),
-        "cross_split_components": len(cross),
-        "samples_in_cross_split_components": sum(map(len, cross)),
-        "mixed_label_components": len(mixed),
-        "samples_in_mixed_label_components": sum(map(len, mixed)),
-        "component_size_distribution": {
-            str(size): count for size, count in sorted(sizes.items())
-        },
+        "components": len(sizes),
+        "largest_component": max(sizes.values(), default=0),
+        "samples_in_non_singleton_components": sum(
+            size for size in sizes.values() if size > 1
+        ),
     }
 
 
-def _reference_exact_audit(
-    references: dict[str, set[tuple[str, str]]],
-    index_by_id: dict[str, int],
-    candidate_pairs: set[int],
-    shingle_sets: list[frozenset[int]],
-    pair_bits: int,
-) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for name, pairs in references.items():
-        true_ge_70 = 0
-        candidate_true_ge_70 = 0
-        exact_scores: list[float] = []
-        for first, second in sorted(pairs):
-            left = index_by_id[first]
-            right = index_by_id[second]
-            if left > right:
-                left, right = right, left
-            a = shingle_sets[left]
-            b = shingle_sets[right]
-            intersection = len(a.intersection(b))
-            union = len(a) + len(b) - intersection
-            if union == 0:
-                continue
-            score = intersection / union
-            exact_scores.append(score)
-            if intersection * 10 >= union * 7:
-                true_ge_70 += 1
-                encoded = (left << pair_bits) | right
-                if encoded in candidate_pairs:
-                    candidate_true_ge_70 += 1
-        exact_scores.sort()
-        result[name] = {
-            "pairs": len(pairs),
-            "true_jaccard_ge_0_70": true_ge_70,
-            "candidate_recovered_true_jaccard_ge_0_70": candidate_true_ge_70,
-            "candidate_recall_on_true_ge_0_70": (
-                candidate_true_ge_70 / true_ge_70 if true_ge_70 else None
-            ),
-            "median_exact_jaccard": (
-                exact_scores[len(exact_scores) // 2] if exact_scores else None
-            ),
-        }
-    return result
-
-
-def _manual_review_rows(
-    accepted: list[dict[str, Any]],
-    below: list[dict[str, Any]],
-    samples: dict[str, dict[str, Any]],
-    family_membership: dict[str, str],
-) -> list[dict[str, Any]]:
-    selected: dict[tuple[str, str], dict[str, Any]] = {}
-    thresholds = EXACT_POLICY["threshold_grid"]
-    for threshold in thresholds:
-        ranked = sorted(
-            accepted,
-            key=lambda row: (
-                abs(row["exact_jaccard"] - threshold),
-                row["a"],
-                row["b"],
-            ),
-        )[:20]
-        for row in ranked:
-            selected[(row["a"], row["b"])] = {
-                **row,
-                "review_reason": f"near_threshold_{threshold}",
-            }
-    for row in below[:100]:
-        selected[(row["a"], row["b"])] = {
-            **row,
-            "review_reason": "highest_candidate_below_0.70",
-        }
-    cross_provenance = [
-        row
-        for row in accepted
-        if (
-            samples[row["a"]]["repository_context"],
-            samples[row["a"]]["repository_path"],
-            samples[row["a"]]["method_full_name"],
-        )
-        != (
-            samples[row["b"]]["repository_context"],
-            samples[row["b"]]["repository_path"],
-            samples[row["b"]]["method_full_name"],
-        )
-    ]
-    cross_provenance.sort(key=lambda row: (-row["exact_jaccard"], row["a"], row["b"]))
-    for row in cross_provenance[:100]:
-        selected[(row["a"], row["b"])] = {
-            **row,
-            "review_reason": "highest_cross_provenance_similarity",
-        }
-    output = []
-    for row in selected.values():
-        first = samples[row["a"]]
-        second = samples[row["b"]]
-        output.append(
-            {
-                **row,
-                "same_g1_family": (
-                    family_membership[row["a"]] == family_membership[row["b"]]
-                ),
-                "same_repository": (
-                    first["repository_context"] == second["repository_context"]
-                ),
-                "same_repository_path": (
-                    first["repository_context"],
-                    first["repository_path"],
-                )
-                == (
-                    second["repository_context"],
-                    second["repository_path"],
-                ),
-                "same_provenance_lineage": (
-                    first["repository_context"],
-                    first["repository_path"],
-                    first["method_full_name"],
-                )
-                == (
-                    second["repository_context"],
-                    second["repository_path"],
-                    second["method_full_name"],
-                ),
-            }
-        )
-    output.sort(
-        key=lambda row: (
-            row["review_reason"],
-            -row["exact_jaccard"],
-            row["a"],
-            row["b"],
-        )
-    )
-    return output
-
-
-EXACT_OUTPUT_FILES = (
-    "candidate_pairs_jaccard_ge_0_70.jsonl",
-    "threshold_component_census.jsonl",
-    "manual_review_candidates.jsonl",
-)
-
-
-def _load_closed_family(
-    family_dir: Path,
-    closed_ids: set[str],
-) -> tuple[list[list[str]], dict[str, str]]:
-    components: list[list[str]] = []
-    membership: dict[str, str] = {}
-    for row in iter_jsonl(family_dir / "family_components_pre_near_clone.jsonl"):
-        members = row["member_ids"]
-        component_id = row["family_component_id"]
-        components.append(members)
-        for sample_id in members:
-            if sample_id not in closed_ids or sample_id in membership:
-                raise ValueError("G1 family partition mismatch")
-            membership[sample_id] = component_id
-    if set(membership) != closed_ids:
-        raise ValueError("G1 family coverage mismatch")
-    return components, membership
-
-
-def _samples_for_diagnostics(
-    effective_dir: Path,
-    qualified: dict[str, dict[str, Any]],
-    closed_ids: set[str],
-) -> dict[str, dict[str, Any]]:
-
-    samples: dict[str, dict[str, Any]] = {}
-    for sample_id in closed_ids:
-        row = qualified[sample_id]
-        samples[sample_id] = {
-            "label": row.get("label"),
-            "orig_split": row.get("orig_split"),
-            "repository_context": row.get("repository_context"),
-            "repository_path": row.get("repository_path"),
-            "method_full_name": None,
-        }
-
-    seen: set[str] = set()
-    for row in iter_jsonl(effective_dir / "sample_results.jsonl"):
-        sample_id = row.get("sample_id")
-        if sample_id not in samples:
-            continue
-        if sample_id in seen:
-            raise ValueError(f"duplicate post-cap effective sample: {sample_id}")
-        if (
-            row.get("quality_status") != "qualified"
-            or row.get("terminal_status") != "graph_ready"
-            or row.get("repository_context")
-            != samples[sample_id]["repository_context"]
-            or row.get("repository_path")
-            != samples[sample_id]["repository_path"]
-        ):
-            raise ValueError(f"{sample_id}: effective diagnostic source mismatch")
-        method = row.get("method") or {}
-        if not isinstance(method, dict):
-            raise ValueError(f"{sample_id}: invalid J4 method metadata")
-        samples[sample_id]["method_full_name"] = method.get("full_name")
-        seen.add(sample_id)
-    if seen != closed_ids:
-        raise ValueError("post-cap effective diagnostic coverage mismatch")
-    return samples
-
-
-def _annotate_exact_pairs(
-    accepted: list[dict[str, Any]],
-    samples: dict[str, dict[str, Any]],
-    membership: dict[str, str],
-) -> None:
-    for edge in accepted:
-        first = samples[edge["a"]]
-        second = samples[edge["b"]]
-        edge["same_g1_family"] = membership[edge["a"]] == membership[edge["b"]]
-        edge["same_repository"] = (
-            first["repository_context"] == second["repository_context"]
-        )
-        edge["same_repository_path"] = (
-            first["repository_context"], first["repository_path"]
-        ) == (second["repository_context"], second["repository_path"])
-        edge["same_provenance_lineage"] = (
-            first["repository_context"],
-            first["repository_path"],
-            first["method_full_name"],
-        ) == (
-            second["repository_context"],
-            second["repository_path"],
-            second["method_full_name"],
-        )
-
-
-def _threshold_census(
-    accepted: list[dict[str, Any]],
-    ids: list[str],
-    family_components: list[list[str]],
-    samples: dict[str, dict[str, Any]],
-) -> list[dict[str, Any]]:
-    union = _seed_union(ids, family_components)
-    edges_desc = sorted(
-        accepted, key=lambda row: (-row["exact_jaccard"], row["a"], row["b"])
-    )
-    rows: list[dict[str, Any]] = []
-    cursor = 0
-    for threshold in sorted(EXACT_POLICY["threshold_grid"], reverse=True):
-        threshold_milli = round(threshold * 1000)
-        while cursor < len(edges_desc):
-            edge = edges_desc[cursor]
-            if edge["shared_shingles"] * 1000 < threshold_milli * edge["union_shingles"]:
-                break
-            union.union(edge["a"], edge["b"])
-            cursor += 1
-        active = edges_desc[:cursor]
-        rows.append({
-            "threshold": threshold,
-            "near_clone_edges_at_or_above_threshold": cursor,
-            "g1_bridging_near_clone_edges": sum(
-                not edge["same_g1_family"] for edge in active
-            ),
-            "cross_provenance_near_clone_edges": sum(
-                not edge["same_provenance_lineage"] for edge in active
-            ),
-            "cross_repository_near_clone_edges": sum(
-                not edge["same_repository"] for edge in active
-            ),
-            **_component_stats(union, ids, samples),
-        })
-    rows.sort(key=lambda row: row["threshold"])
-    return rows
-
-
-def verify_exact_artifact(
-    root: Path,
-    *,
-    artifact: dict[str, Any],
-    inputs: dict[str, Any],
-    closed_count: int,
-) -> None:
-    summary_path = root / "summary.json"
-    provenance_path = root / "provenance.json"
-    complete_path = root / "_COMPLETE.json"
-    summary = json.loads(summary_path.read_text())
-    provenance = json.loads(provenance_path.read_text())
-    complete = json.loads(complete_path.read_text())
-    if (
-        summary.get("schema_version") != 2
-        or summary.get("artifact") != artifact
-        or summary.get("exact_policy") != EXACT_POLICY
-        or summary.get("inputs") != inputs
-        or summary.get("scope", {}).get("closed_world_qualified_samples") != closed_count
-        or provenance.get("artifact") != artifact
-        or provenance.get("inputs") != inputs
-        or complete.get("artifact") != artifact
-        or complete.get("closed_world_qualified_samples") != closed_count
-        or complete.get("summary_sha256") != sha256_file(summary_path)
-        or complete.get("provenance_sha256") != sha256_file(provenance_path)
-        or set(summary.get("outputs", {})) != set(EXACT_OUTPUT_FILES)
-        or not isinstance(provenance.get("producer_sources"), dict)
-        or set(provenance["producer_sources"])
-        != {"producer_sha256", "exact_core_sha256"}
-        or any(
-            not isinstance(value, str)
-            or len(value) != 64
-            or any(char not in "0123456789abcdef" for char in value)
-            for value in provenance["producer_sources"].values()
-        )
-    ):
-        raise ValueError("exact audit contract/provenance mismatch")
-    for name in EXACT_OUTPUT_FILES:
-        digest = sha256_file(root / name)
-        if (
-            summary["outputs"][name]["sha256"] != digest
-            or complete.get("outputs", {}).get(name) != digest
-        ):
-            raise ValueError(f"exact audit output checksum mismatch: {name}")
-    if (
-        summary["outputs"]["candidate_pairs_jaccard_ge_0_70.jsonl"]["rows"]
-        != summary["exact_scoring"]["pairs_jaccard_ge_0_70"]
-        or summary["outputs"]["threshold_component_census.jsonl"]["rows"]
-        != len(EXACT_POLICY["threshold_grid"])
-    ):
-        raise ValueError("exact audit output row count mismatch")
-
-
-def build_exact_audit(
-    *,
-    effective_dir: Path,
-    resource_policy_dir: Path,
-    hard_equivalence_dir: Path,
-    family_dir: Path,
-    signature_dir: Path,
-    canonical_root: Path,
-    output_dir: Path,
-    workers: int,
-    artifact: dict[str, Any],
-    signature_artifact: dict[str, Any],
-    expected_cap: dict[str, Any],
-    expected_hard: dict[str, Any],
-    expected_family: dict[str, Any],
-    canonical_loader: Callable[[Path], tuple[list[Path], dict[str, str]]],
-    shingle_person: bytes,
-    pair_bits: int,
-    producer_path: Path,
-    diagnostic_join: Callable[
-        [list[Path], set[str], dict[str, dict[str, Any]]], None
-    ] | None = None,
-    input_loader: Callable[..., tuple] | None = None,
-) -> None:
-    if output_dir.exists():
-        raise FileExistsError(output_dir)
+def build_source_exact(policy: SourcePolicy, *, canonical_root: Path, hard_dir: Path,
+                       signatures_dir: Path, output_dir: Path, workers: int):
+    global _SCORE_SETS, _SCORE_IDS
     if workers < 1:
-        raise ValueError("workers must be >= 1")
+        raise ValueError("near-clone scoring requires workers >= 1")
+    hard_summary, hard_sha = require(hard_dir, policy, "hard")
+    sig_summary, sig_sha = require(signatures_dir, policy, "signatures")
+    if sig_summary["inputs"]["hard"] != hard_sha:
+        raise ValueError("signature/hard mismatch")
+    if sig_summary["policy"]["shingle_sizes"] != list(SHINGLE_SIZES):
+        raise ValueError("unexpected signature k values")
+    paths, source_hashes, _ = policy.canonical_files(canonical_root)
+    if source_hashes != hard_summary["inputs"]["canonical"]:
+        raise ValueError("canonical/near source identity mismatch")
 
-    closed_ids, references, upstream_inputs, qualified, canonical_authority = (
-        (input_loader or signature_core._load_inputs)(
-            effective_dir=effective_dir,
-            resource_policy_dir=resource_policy_dir,
-            hard_dir=hard_equivalence_dir,
-            family_dir=family_dir,
-            expected_cap=expected_cap,
-            expected_hard=expected_hard,
-            expected_family=expected_family,
-        )
-    )
-    canonical_paths, canonical_hashes = canonical_loader(canonical_root)
-    classification = canonical_authority["classification_sha256"]
-    actual_classification = (
-        {split: canonical_hashes[f"{split}_sha256"] for split in ("train", "valid", "test")}
-        if isinstance(classification, dict)
-        else canonical_hashes.get("classification_sha256")
-    )
-    if (
-        canonical_hashes["adapter_manifest_sha256"]
-        != canonical_authority["adapter_manifest_sha256"]
-        or actual_classification != classification
-    ):
-        raise ValueError("hard/canonical input identity mismatch")
-    upstream_inputs["canonical"] = canonical_hashes
+    samples = {row["sample_id"]: row for row in
+               iter_jsonl(hard_dir / "sample_keys.jsonl") if row["eligible"]}
+    hard_groups = rows(hard_dir / "hard_components.jsonl")
+    official_pairs = rows(hard_dir / "official_pairs.jsonl")
+    per_k, audit = {}, []
+    with artifact_stage(output_dir) as stage:
+        output_files = []
+        for k in SHINGLE_SIZES:
+            entries = rows(signatures_dir / f"sample_signatures_k{k}.jsonl")
+            ids = [row["sample_id"] for row in entries]
+            if ids != sorted(samples):
+                raise ValueError("signature ID universe mismatch")
+            counts = [row["unique_shingles"] for row in entries]
+            sketches = [_decode_signature(row["kmv_b64"]) for row in entries]
+            pair_bits = max(19, len(ids).bit_length())
+            candidates, census = _candidate_pairs(counts, sketches, pair_bits)
+            shingle_sets = _build_shingle_sets(
+                paths, ids, workers, policy.shingle_person, k
+            )
+            scored, histogram, _ = _score_candidates(
+                candidates, ids, shingle_sets, workers, pair_bits
+            )
+            # Scoring globals otherwise keep the previous k shingle sets alive.
+            _SCORE_SETS = None
+            _SCORE_IDS = None
+            del shingle_sets
 
-    signature_summary = json.loads((signature_dir / "summary.json").read_text())
-    signature_core.verify_signature_artifact(
-        signature_dir,
-        artifact=signature_artifact,
-        inputs=upstream_inputs,
-        closed_count=len(closed_ids),
-    )
-    signature_rows = list(iter_jsonl(signature_dir / "sample_signatures.jsonl"))
-    signature_rows.sort(key=lambda row: row["sample_id"])
-    ids = [row["sample_id"] for row in signature_rows]
-    if len(ids) != len(closed_ids) or set(ids) != closed_ids:
-        raise ValueError("signature closed-world coverage mismatch")
-    counts = [int(row["k7_unique_shingles"]) for row in signature_rows]
-    signatures = [_decode_kmv(row["k7_kmv_signature_b64"]) for row in signature_rows]
-    family_components, family_membership = _load_closed_family(
-        family_dir, closed_ids
-    )
-    samples = _samples_for_diagnostics(effective_dir, qualified, closed_ids)
-    # Avoid retaining all J4 rows alongside corpus-scale shingle sets.
-    del qualified
+            id_idx = {sid: i for i, sid in enumerate(ids)}
+            ref_total, ref_found = 0, 0
+            for group in hard_groups:
+                members = group["member_ids"]
+                if not (2 <= len(members) <= 128):
+                    continue
+                anchor = id_idx[members[0]]
+                for sid in members[1:]:
+                    a, b = sorted((anchor, id_idx[sid]))
+                    if not counts[a] or not counts[b]:
+                        continue
+                    ref_total += 1
+                    ref_found += ((a << pair_bits) | b) in candidates
+            del candidates, entries, counts, sketches, id_idx
 
-    candidate_pairs, candidate_stats = _candidate_pairs(counts, signatures, pair_bits)
-    shingle_sets = _build_shingle_sets(canonical_paths, ids, workers, shingle_person)
-    for index, expected_count in enumerate(counts):
-        if len(shingle_sets[index]) != expected_count:
-            raise ValueError(f"{ids[index]}: shingle-count drift vs signature audit")
-    accepted, score_hist, below = _score_candidates(
-        candidate_pairs, ids, shingle_sets, workers, pair_bits
-    )
-    reference_exact = _reference_exact_audit(
-        references, {sample_id: index for index, sample_id in enumerate(ids)},
-        candidate_pairs, shingle_sets, pair_bits,
-    )
-    _annotate_exact_pairs(accepted, samples, family_membership)
-    # Diagnostic labels never influence candidate construction or Jaccard scoring.
-    if diagnostic_join is not None:
-        diagnostic_join(canonical_paths, closed_ids, samples)
-    threshold_rows = _threshold_census(accepted, ids, family_components, samples)
-    manual_rows = _manual_review_rows(accepted, below, samples, family_membership)
+            filename = f"candidate_pairs_jaccard_ge_0_70_k{k}.jsonl"
+            write_jsonl(stage / filename, scored)
+            output_files.append(filename)
+            per_k[str(k)] = {
+                "candidate_generation": census,
+                "scored_ge_0_70": len(scored),
+                "score_histogram": dict(sorted(histogram.items())),
+                "reference_hard_anchors": ref_total,
+                "reference_candidate_recovered": ref_found,
+            }
+            for milli in THRESHOLD_MILLIS:
+                edges = [pair for pair in scored if
+                         pair["shared_shingles"] * 1000 >= milli * pair["union_shingles"]]
+                row = {"k": k, "threshold": milli / 1000, "near_edges": len(edges)}
+                if policy.name == "primevul":
+                    row["cross_official_split_near_edges"] = sum(
+                        samples[pair["a"]]["orig_split"] !=
+                        samples[pair["b"]]["orig_split"]
+                        for pair in edges
+                    )
+                else:
+                    row.update(_component_census(
+                        policy, ids, samples, hard_groups, official_pairs, edges
+                    ))
+                audit.append(row)
+            del scored
+        write_jsonl(stage / "sensitivity_audit.jsonl", audit)
+        output_files.append("sensitivity_audit.jsonl")
+        publish(stage, policy, "near_exact",
+                {"hard": hard_sha, "signatures": sig_sha}, output_files,
+                {"by_k": per_k, "configurations": len(audit)},
+                {"shingle_sizes": list(SHINGLE_SIZES),
+                 "threshold_millis": list(THRESHOLD_MILLIS),
+                 "candidate_min_possible_jaccard": 0.70, "kmv": 16,
+                 "reference_recall_not_full_corpus_recall": True})
 
-    inputs = {
-        "effective": upstream_inputs["effective"],
-        "resource_policy": upstream_inputs["resource_policy"],
-        "hard_equivalence": upstream_inputs["relations"]["hard_equivalence"],
-        "family_g1": upstream_inputs["relations"]["family"],
-        "signature_audit": {
-            "artifact": signature_artifact,
-            "signature_policy": signature_summary["signature_policy"],
-            "inputs": upstream_inputs,
-            "sample_signatures_sha256": sha256_file(
-                signature_dir / "sample_signatures.jsonl"
-            ),
-            "lsh_candidate_census_sha256": sha256_file(
-                signature_dir / "lsh_candidate_census.jsonl"
-            ),
-        },
-        "canonical": canonical_hashes,
-    }
-    outputs: dict[str, dict[str, Any]] = {}
-    with cpu_core.staged_resource_artifact(
-        output_dir, prefix=f".{artifact['name']}-"
-    ) as stage:
-        for filename, rows in (
-            (EXACT_OUTPUT_FILES[0], accepted),
-            (EXACT_OUTPUT_FILES[1], threshold_rows),
-            (EXACT_OUTPUT_FILES[2], manual_rows),
-        ):
-            count, digest = write_jsonl(stage / filename, rows)
-            outputs[filename] = {"rows": count, "sha256": digest}
-        summary = {
-            "schema_version": 2,
-            "artifact": artifact,
-            "exact_policy": EXACT_POLICY,
-            "scope": {
-                "closed_world_qualified_samples": len(ids),
-                "common_resource_cap_applied": True,
-                "labels_used_for_candidate_generation_or_scoring": False,
-                "official_split_used_for_candidate_generation_or_scoring": False,
-                "threshold_selected": False,
-                "near_clone_relations_frozen": False,
-            },
-            "candidate_generation": candidate_stats,
-            "exact_scoring": {
-                "candidate_pairs_scored": len(candidate_pairs),
-                "pairs_jaccard_ge_0_70": len(accepted),
-                "score_histogram_5pct_bins": dict(sorted(score_hist.items())),
-                "reference_exact_audit": reference_exact,
-            },
-            "threshold_component_census": threshold_rows,
-            "inputs": inputs,
-            "outputs": outputs,
-        }
-        provenance = {
-            "schema_version": 1,
-            "artifact": artifact,
-            "inputs": inputs,
-            "producer_sources": {
-                "producer_sha256": sha256_file(producer_path),
-                "exact_core_sha256": sha256_file(Path(__file__)),
-            },
-        }
-        sp = stage / "summary.json"
-        pp = stage / "provenance.json"
-        atomic_write_bytes(sp, pretty_json_bytes(summary))
-        atomic_write_bytes(pp, pretty_json_bytes(provenance))
-        atomic_write_bytes(stage / "_COMPLETE.json", pretty_json_bytes({
-            "artifact": artifact,
-            "closed_world_qualified_samples": len(ids),
-            "summary_sha256": sha256_file(sp),
-            "provenance_sha256": sha256_file(pp),
-            "outputs": {
-                filename: entry["sha256"]
-                for filename, entry in sorted(outputs.items())
-            },
-        }))
-        verify_exact_artifact(
-            stage, artifact=artifact, inputs=inputs, closed_count=len(ids)
-        )
+
+def freeze_source_relations(policy: SourcePolicy, *, exact_dir: Path, output_dir: Path,
+                            k: int, threshold: float):
+    summary, exact_sha = require(exact_dir, policy, "near_exact")
+    milli = round(threshold * 1000)
+    if abs(milli / 1000 - threshold) > 1e-10:
+        raise ValueError("threshold precision not supported")
+    if (k not in summary["policy"]["shingle_sizes"] or
+            milli not in summary["policy"]["threshold_millis"]):
+        raise ValueError("k/threshold not covered by exact sensitivity audit")
+    candidates = iter_jsonl(exact_dir / f"candidate_pairs_jaccard_ge_0_70_k{k}.jsonl")
+    edges, boundary = [], []
+    for pair in candidates:
+        shared, union = pair["shared_shingles"], pair["union_shingles"]
+        score = pair["exact_jaccard"]
+        if union <= 0 or abs(score - shared / union) > 1e-12:
+            raise ValueError("invalid exact Jaccard evidence")
+        if shared * 1000 >= milli * union:
+            edges.append(pair)
+        # Half-open review band [threshold - 0.025, threshold + 0.025):
+        # use integer arithmetic to retain exact lower-bound pairs (e.g. 0.95)
+        # without pulling exact 1.0 clones into the 0.975 boundary report.
+        if (milli - 25) * union <= shared * 1000 < (milli + 25) * union:
+            boundary.append(pair)
+    with artifact_stage(output_dir) as stage:
+        write_jsonl(stage / "near_clone_edges.jsonl", edges)
+        write_jsonl(stage / "boundary_review.jsonl", boundary)
+        publish(stage, policy, "near_relations", {"near_exact": exact_sha},
+                ["near_clone_edges.jsonl", "boundary_review.jsonl"],
+                {"near_clone_edges": len(edges), "boundary_review": len(boundary)},
+                {"shingle_size": k, "threshold": milli / 1000,
+                 "exact_set_jaccard": True, "source_only": True, "no_alias": True})

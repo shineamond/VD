@@ -1,105 +1,97 @@
 from __future__ import annotations
-
 import argparse
 import sys
 from pathlib import Path
-from typing import Any
-
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from pipeline.artifact_io import iter_jsonl, sha256_file
+from pipeline.dedup.dedup_primitives import (
+    SourcePolicy, SPLITS, verify_canonical_manifest
+)
+from pipeline.dedup.hard_equivalence_core import build_source_only
 
-from pipeline.dedup import hard_equivalence_core
-from pipeline.dedup.diversevul_dedup_common import load_canonical_classification
-from pipeline.dedup.hard_equivalence_core import _relation_stats
-
-_validate_effective_artifact = hard_equivalence_core._validate_effective_artifact
-
-ARTIFACT = {"name": "diversevul_hard_equivalence", "version": 4}
-SCHEMA_VERSION = hard_equivalence_core.HARD_SCHEMA_VERSION
-RELATION_SCHEMA = {"name": "diversevul_hard_equivalence", "version": 2}
-_REQUIRED_CAP = {"name": "diversevul_common_resource_policy", "version": 3}
+SEED = 42
+FRACTIONS = {"train": 0.8, "valid": 0.1, "test": 0.1}
 
 
-def _validate_canonical_inputs(
-    root: Path,
-) -> tuple[dict[str, Any], list[Path], dict[str, str]]:
-    manifest, path, hashes = load_canonical_classification(root)
-    return (
-        manifest,
-        [path],
-        {
-            "classification": hashes["classification_sha256"],
-            "adapter_manifest": hashes["adapter_manifest_sha256"],
-        },
-    )
+def canonical_files(root):
+    return verify_canonical_manifest(root, "diversevul", ("all",))
 
 
-def build(
-    *,
-    effective_dir: Path,
-    resource_policy_dir: Path,
-    canonical_root: Path,
-    output_dir: Path,
-    workers: int,
-) -> None:
-    if output_dir.exists():
-        raise FileExistsError(output_dir)
-    prepared = hard_equivalence_core.prepare_hard_relations(
-        effective_dir=effective_dir,
-        resource_policy_dir=resource_policy_dir,
-        canonical_root=canonical_root,
-        expected_cap=_REQUIRED_CAP,
-        canonical_loader=_validate_canonical_inputs,
-        canonical_labels=True,
-        component_namespace="diversevul_hard_equivalence_v1",
-        cross_split_reason="cross_split_hard_equivalence",
-        workers=workers,
-    )
-    inputs = {
-        "effective_graph_artifact": prepared.effective_summary["artifact"],
-        "effective_quality_policy": prepared.effective_summary["quality_policy"],
-        "effective_hashes": {
-            key: digest for key, digest in prepared.effective_hashes.items()
-            if key != "complete_sha256"
-        },
-        "resource_policy": prepared.resource_identity,
-        "canonical_adapter_manifest_sha256": prepared.canonical_hashes[
-            "adapter_manifest"
-        ],
-        "canonical_classification_sha256": prepared.canonical_hashes[
-            "classification"
-        ],
-        "canonical_adapter": prepared.canonical_manifest.get("adapter"),
-    }
-    hard_equivalence_core.publish_hard_relations(
-        prepared=prepared,
-        artifact=ARTIFACT,
-        relation_schema=RELATION_SCHEMA,
-        inputs=inputs,
-        emitted_reason=(
-            "emitted-source equivalence is outside this exact-Git discovery lane"
-        ),
-        output_dir=output_dir,
-        producer_path=Path(__file__),
-        temp_prefix=".diversevul-hard-equivalence-",
-    )
+def official_pairs(root, manifest, samples):
+    # This release contains no official before/after pair endpoint IDs.
+    return []
+
+
+def validate_split(split):
+    if split is not None:
+        raise ValueError("DiverseVul canonical orig_split must be null")
+
+
+def extra_family_edges(uf, ids, samples, pairs):
+    by_commit, count = {}, 0
+    for sid in ids:
+        key = (samples[sid]["project"], samples[sid]["commit_id"])
+        anchor = by_commit.setdefault(key, sid)
+        if anchor != sid:
+            uf.union(anchor, sid)
+            count += 1
+    return {"project_commit_links": count, "official_pairs": 0}
+
+
+def assign_families(families, samples, aliases):
+    from pipeline.dedup.audit_diversevul_family_split import _assign, SPLIT_POLICY
+    if SPLIT_POLICY["seed"] != SEED or SPLIT_POLICY["splits"] != FRACTIONS:
+        raise ValueError("reused split optimizer differs from configured policy")
+    groups = []
+    for family in families:
+        ids = [sid for sid in family["member_ids"] if sid not in aliases]
+        groups.append((family["family_id"], len(ids),
+                       sum(samples[sid]["label"] for sid in ids), family["size"]))
+    assignment, totals, objective = _assign(
+        groups, sum(item[1] for item in groups), sum(item[2] for item in groups))
+    census = {split: {"total": totals[split]["samples"],
+                      "positive": totals[split]["positive"],
+                      "negative": totals[split]["samples"] - totals[split]["positive"]}
+              for split in SPLITS}
+    total = sum(item["total"] for item in census.values())
+    positive = sum(item["positive"] for item in census.values())
+    warnings = []
+    for split in SPLITS:
+        for key, denominator in (("total", total), ("positive", positive)):
+            if denominator and abs(census[split][key] / denominator - FRACTIONS[split]) > 0.0025:
+                warnings.append(f"{split}_{key}_fraction_error_gt_0.0025")
+    largest = max((family["size"] for family in families), default=0)
+    smallest_target = total * min(FRACTIONS.values())
+    largest_fraction = largest / smallest_target if smallest_target else None
+    if largest_fraction is not None and largest_fraction > 0.1:
+        warnings.append("largest_component_over_10pct_of_smallest_split")
+    return assignment, census, objective, {
+        "seed": SEED, "splits": FRACTIONS,
+        "largest_group_fraction_of_smallest_split_target": largest_fraction,
+    }, warnings
+
+
+POLICY = SourcePolicy(
+    name="diversevul", shingle_person=b"DVNCLONEv1",
+    canonical_files=canonical_files, official_pairs=official_pairs,
+    validate_split=validate_split, extra_family_edges=extra_family_edges,
+    assign_families=assign_families, no_family_cut=True, no_source_leakage=True,
+    artifacts={'hard': 'diversevul_hard_equivalence', 'signatures': 'diversevul_near_clone_signature_audit', 'near_exact': 'diversevul_near_clone_exact_audit', 'near_relations': 'diversevul_near_clone_relations', 'families': 'diversevul_final_function_family_relations', 'split': 'diversevul_family_split_audit', 'protocol': 'diversevul_family_protocol_pools', 'cohort': 'diversevul_evaluation_cohort'},
+    versions={'hard': 5, 'signatures': 6, 'near_exact': 7, 'near_relations': 8, 'families': 8, 'split': 5, 'protocol': 5, 'cohort': 1},
+)
+
+
+def build(*, canonical_root: Path, output_dir: Path) -> None:
+    build_source_only(POLICY, canonical_root=canonical_root, output_dir=output_dir)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--effective-dir", type=Path, required=True)
-    parser.add_argument("--resource-policy-dir", type=Path, required=True)
-    parser.add_argument("--canonical-root", type=Path, required=True)
-    parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--workers", type=int, default=1)
+    parser = argparse.ArgumentParser(description="diversevul source-only hard equivalence")
+    parser.add_argument("--canonical-root", required=True, type=Path)
+    parser.add_argument("--output-dir", required=True, type=Path)
     args = parser.parse_args()
-    build(
-        effective_dir=args.effective_dir.resolve(),
-        resource_policy_dir=args.resource_policy_dir.resolve(),
-        canonical_root=args.canonical_root.resolve(),
-        output_dir=args.output_dir.resolve(),
-        workers=args.workers,
-    )
+    build(canonical_root=args.canonical_root, output_dir=args.output_dir)
 
 
 if __name__ == "__main__":
