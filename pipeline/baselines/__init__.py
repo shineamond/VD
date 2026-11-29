@@ -1,1 +1,0 @@
-"""Controlled external-baseline implementations."""
