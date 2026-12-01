@@ -1,0 +1,10 @@
+# Python 3.12; install a PyTorch build compatible with your CUDA runtime.
+numpy==2.5.3
+scipy==1.18.1
+scikit-learn==1.9.1
+torch==2.14.0
+transformers==4.57.6
+psutil
+jsonschema
+gdown==6.1.0
+requests
